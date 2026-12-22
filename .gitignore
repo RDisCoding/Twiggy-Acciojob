@@ -39,3 +39,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+!.env.example
+
+# local embedded database (PGlite) and eval scratch output
+/.data
+/evals/results/*.tmp.json
