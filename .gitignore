@@ -44,3 +44,6 @@ next-env.d.ts
 # local embedded database (PGlite) and eval scratch output
 /.data
 /evals/results/*.tmp.json
+
+# eval subsets (full runs are kept)
+/evals/results/*-subset.md

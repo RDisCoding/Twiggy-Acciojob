@@ -1,0 +1,10 @@
+{
+  "_about": "USD per 1M tokens, used to estimate eval cost. Check the provider's pricing page before quoting numbers; update here if they change. reasoningBilledAsOutput: add reasoning (thinking) tokens to output tokens when the provider reports them separately (Gemini does).",
+  "google:gemini-2.5-flash": { "input": 0.3, "output": 2.5, "reasoningBilledAsOutput": true },
+  "google:gemini-2.5-flash-lite": { "input": 0.1, "output": 0.4, "reasoningBilledAsOutput": true },
+  "google:gemini-2.5-pro": { "input": 1.25, "output": 10, "reasoningBilledAsOutput": true },
+  "groq:llama-3.3-70b-versatile": { "input": 0.59, "output": 0.79, "reasoningBilledAsOutput": false },
+  "groq:openai/gpt-oss-120b": { "input": 0.15, "output": 0.75, "reasoningBilledAsOutput": false },
+  "openrouter:google/gemini-2.5-flash": { "input": 0.3, "output": 2.5, "reasoningBilledAsOutput": false },
+  "openrouter:openai/gpt-4.1-mini": { "input": 0.4, "output": 1.6, "reasoningBilledAsOutput": false }
+}

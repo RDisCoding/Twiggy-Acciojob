@@ -11,8 +11,8 @@ export type McpCallResult = { ok: true; data: Record<string, unknown> } | { ok: 
  * schemas and guardrails. It connects in-process (linked in-memory transport) instead of
  * looping back over HTTP, which saves a network hop per tool call.
  */
-export async function connectGenieMcp(ctx: Ctx) {
-  const server = buildMcpServer(ctx, { source: "genie" });
+export async function connectGenieMcp(ctx: Ctx, source: "genie" | "eval" = "genie") {
+  const server = buildMcpServer(ctx, { source });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   const client = new Client({ name: "genie", version: "1.0.0" });

@@ -1,6 +1,7 @@
 import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
 import { prepareGenieTurn } from "@/agent/genie";
 import { getModel } from "@/agent/model";
+import { GENIE_MAX_STEPS, GENIE_TEMPERATURE } from "@/agent/settings";
 import { authenticate, clientIp, errorResponse, rateLimit } from "@/lib/http";
 import { DomainError } from "@/core/errors";
 
@@ -31,8 +32,8 @@ export async function POST(req: Request) {
       system: t.system,
       messages: convertToModelMessages(messages),
       tools: t.tools,
-      stopWhen: stepCountIs(8),
-      temperature: 0.2,
+      stopWhen: stepCountIs(GENIE_MAX_STEPS),
+      temperature: GENIE_TEMPERATURE,
       onFinish: () => t.close(),
       onError: () => t.close(),
     });
