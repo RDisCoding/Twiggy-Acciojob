@@ -36,7 +36,10 @@ const STOPWORDS = new Set(
     "vegetarian veg nonveg non jain eggetarian free allergic allergy no not one two three four five six seven eight nine ten " +
     "for people person office team friends family me myself also just only really very that which what who so " +
     "have has can could should will there their they them your make made let lets send bring us our recommend " +
-    "recommended whatever whichever kind sort type cheap affordable budget hungry craving").split(/\s+/),
+    "recommended whatever whichever kind sort type cheap affordable budget hungry craving " +
+    // Hinglish filler words
+    "kuch koi mujhe muje humein hume chahiye chaiye chahie khana khaana aur ke ki ka andar se kam tak mein main " +
+    "jaldi abhi bhi wala wali dena de do karo kardo kar yaar bhai accha acha zara thoda bas rupaye rupay minat").split(/\s+/),
 );
 
 // Words that become filters rather than text matches.
@@ -64,6 +67,9 @@ function stem(t: string): string {
 
 const ETA_RE = /\b(?:in|within|under|below|less than|max)\s*(\d{1,3})\s*(?:min|mins|minutes)\b/;
 const PRICE_RE = /(?:under|below|less than|within|upto|up to|max|budget(?: of)?|cheaper than)\s*(?:rs\.?|₹|inr)?\s*(\d{1,2}(?:,\d{2,3})+|\d{2,5})\b(?!\s*(?:min|mins|minutes))/;
+// Hinglish: "₹250 ke andar", "300 se kam", "30 min mein".
+const PRICE_HI_RE = /(?:rs\.?|₹|inr)?\s*(\d{1,2}(?:,\d{2,3})+|\d{2,5})\s*(?:rs\.?|rupees?|rupaye|rupay)?\s*(?:ke andar|ke under|se kam|tak|ke neeche|ke niche)\b/;
+const ETA_HI_RE = /\b(\d{1,3})\s*(?:min|mins|minute|minutes|minat)\s*(?:mein|me|main|ke andar|tak)\b/;
 const ALLERGEN_PHRASES = [
   /\b(?:no|without|avoid|zero|minus|allergic to|allergy to|free of)\s+((?:tree[\s_]nuts?|[a-z]+))/g,
   /\b((?:tree[\s_]nuts?|[a-z]+))[\s-]free\b/g,
@@ -81,10 +87,10 @@ export function interpretQuery(query: string | undefined) {
   text = text.replace(MILD, " ").replace(SPICY, " ");
 
   let maxEta: number | undefined;
-  const eta = ETA_RE.exec(text);
+  const eta = ETA_RE.exec(text) ?? ETA_HI_RE.exec(text);
   if (eta) { maxEta = Number(eta[1]); text = text.replace(eta[0], " "); }
   let maxPrice: number | undefined;
-  const price = PRICE_RE.exec(text);
+  const price = PRICE_RE.exec(text) ?? PRICE_HI_RE.exec(text);
   if (price) { maxPrice = Number(price[1].replace(/,/g, "")); text = text.replace(price[0], " "); }
 
   const allergenWords: string[] = [];
@@ -112,21 +118,44 @@ export function interpretQuery(query: string | undefined) {
 
 type Scored = { dish: DishRow; restaurant: RestaurantRow; score: number; allTerms: boolean; eta: number };
 
-function scoreDish(tokens: string[], dish: DishRow, r: RestaurantRow): { score: number; allTerms: boolean } {
+const nameWordsOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean).map(stem);
+
+/** Every (stemmed) word that appears in some dish name. Cached per catalogue. */
+const dishWordCache = new WeakMap<Catalog, Set<string>>();
+function dishWordsOf(catalog: Catalog): Set<string> {
+  let set = dishWordCache.get(catalog);
+  if (!set) {
+    set = new Set<string>();
+    for (const d of catalog.dishes.values()) for (const w of nameWordsOf(d.name)) set.add(w);
+    dishWordCache.set(catalog, set);
+  }
+  return set;
+}
+
+/**
+ * Scores a dish against the search words. A word that names dishes somewhere in the catalogue
+ * ("biryani", "dosa") only counts as matched when it is in this dish's own name, so a Chicken
+ * Kathi Roll from a biryani restaurant is a partial match for "chicken biryani", not a full one.
+ * Words that only describe restaurants ("chinese", "dessert", "hub") can match the cuisine or name.
+ */
+function scoreDish(tokens: string[], dish: DishRow, r: RestaurantRow, dishWords: Set<string>): { score: number; allTerms: boolean } {
   if (tokens.length === 0) return { score: 0, allTerms: true };
-  const nameWords = dish.name.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).map(stem);
+  const nameWords = nameWordsOf(dish.name);
   const cuisine = r.cuisine.toLowerCase();
   const restName = r.name.toLowerCase();
   let score = 0;
   let matched = 0;
   for (const t of tokens) {
     let s = 0;
-    if (nameWords.includes(t)) s += 3;
-    else if (nameWords.some((w) => w.startsWith(t) && t.length >= 4)) s += 2;
+    let nameHit = false;
+    if (nameWords.includes(t)) { s += 3; nameHit = true; }
+    else if (nameWords.some((w) => w.startsWith(t) && t.length >= 4)) { s += 2; nameHit = true; }
     const mappedCuisine = CUISINE_WORDS[t]?.toLowerCase();
-    if (cuisine.includes(t) || mappedCuisine === cuisine) s += 2;
-    if (restName.split(/\s+/).includes(t)) s += 1;
-    if (s > 0) matched++;
+    const cuisineHit = cuisine.includes(t) || mappedCuisine === cuisine;
+    if (cuisineHit) s += 2;
+    const restHit = restName.split(/\s+/).includes(t);
+    if (restHit) s += 1;
+    if (nameHit || ((cuisineHit || restHit) && !dishWords.has(t))) matched++;
     score += s;
   }
   return { score, allTerms: matched === tokens.length };
@@ -151,12 +180,13 @@ type Excluded = { by_diet: number; by_allergen: number; closed: number };
 function runFilters(catalog: Catalog, f: Filters, from: { lat: number; lng: number }) {
   const out: Scored[] = [];
   const excluded: Excluded = { by_diet: 0, by_allergen: 0, closed: 0 };
+  const dishWords = dishWordsOf(catalog);
   for (const r of catalog.restaurants.values()) {
     if (r.city !== f.city) continue;
     if (f.cuisine && r.cuisine.toLowerCase() !== f.cuisine.toLowerCase()) continue;
     if (f.minRating !== undefined && r.rating < f.minRating) continue;
     for (const d of catalog.dishesByRestaurant.get(r.id) ?? []) {
-      const { score, allTerms } = scoreDish(f.tokens, d, r);
+      const { score, allTerms } = scoreDish(f.tokens, d, r, dishWords);
       if (f.tokens.length > 0 && score === 0) continue;
       // Safety filters first, counted so the agent can explain "it exists, but not for you".
       const verdict = judgeDish(d, f.diet, f.allergens);
@@ -280,6 +310,14 @@ export function searchWithProfile(catalog: Catalog, profile: Profile, params: Se
     out.near_misses = nearMisses(catalog, filters, from, profile);
     if (out.near_misses.length) {
       notes.push("Nothing matched every constraint. near_misses relax exactly one non-safety constraint each; ask the user which (if any) they accept. Diet and allergen rules are never relaxed.");
+    } else {
+      notes.push("Nothing matches, even after relaxing any one constraint. Tell the user plainly and ask what they would like instead; do not order something else on your own.");
+    }
+    if (q.tokens.length) {
+      const relaxed: Filters = { ...filters, maxPrice: undefined, maxEta: undefined, spiceMin: undefined, spiceMax: undefined, minRating: undefined, includeClosed: true };
+      if (runFilters(catalog, relaxed, from).matches.length === 0) {
+        notes.push(`No dish in ${city} that is safe for this user matches "${q.tokens.join(" ")}" at all.`);
+      }
     }
   }
   return out;

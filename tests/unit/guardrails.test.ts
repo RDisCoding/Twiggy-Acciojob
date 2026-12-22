@@ -135,3 +135,11 @@ describe("budget parsing", () => {
     expect(interpretQuery("Yes, I approve paying ₹2,340").maxPrice).toBeUndefined();
   });
 });
+
+describe("Hinglish", () => {
+  it("reads budget, time and spice from Hinglish requests", () => {
+    expect(interpretQuery("Kuch spicy chahiye, ₹250 ke andar, jaldi")).toMatchObject({ tokens: [], spiceMin: 3, maxPrice: 250 });
+    expect(interpretQuery("paneer tikka 300 se kam, 30 min mein")).toMatchObject({ tokens: ["paneer", "tikka"], maxPrice: 300, maxEta: 30 });
+    expect(interpretQuery("kam teekha kuch chahiye").spiceMax).toBe(2);
+  });
+});

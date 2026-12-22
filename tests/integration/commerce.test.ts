@@ -234,3 +234,30 @@ describe("order lifecycle", () => {
     await expectCode(cancelOrder(b, { order_id: order.order_id }), "ORDER_NOT_FOUND");
   });
 });
+
+describe("search relevance", () => {
+  it("a dish word must match the dish itself: no chicken biryani in Delhi means partial matches only", async () => {
+    const ctx = await userCtx({ diet: "nonveg", allergens: [], city: "Delhi" });
+    const res = await searchRestaurants(ctx, { query: "chicken biryani for two" });
+    expect(res.results.length).toBeGreaterThan(0);
+    for (const r of res.results) for (const d of r.matching_dishes) {
+      if (d.match === "all_terms") expect(d.name.toLowerCase()).toMatch(/chicken.*biryani|biryani.*chicken/);
+    }
+    expect(res.results[0].matching_dishes[0].match).toBe("partial");
+    expect(res.notes.join(" ")).toMatch(/partial matches/);
+  });
+
+  it("cuisine-only words still match the restaurant (dessert, chinese)", async () => {
+    const ctx = await userCtx({ diet: "veg", allergens: ["tree_nut"], city: "Bengaluru" });
+    const res = await searchRestaurants(ctx, { query: "a dessert under 150" });
+    expect(res.results[0].matching_dishes[0].match).toBe("all_terms");
+  });
+
+  it("explains when nothing in the city matches at all", async () => {
+    const ctx = await userCtx({ diet: "veg", allergens: ["tree_nut"], city: "Hyderabad" });
+    const res = await searchRestaurants(ctx, { query: "a dessert under 150" });
+    expect(res.results).toHaveLength(0);
+    expect(res.notes.join(" ")).toMatch(/No dish in Hyderabad .* matches "dessert"/);
+    expect(res.notes.join(" ")).toMatch(/do not order something else on your own/);
+  });
+});
