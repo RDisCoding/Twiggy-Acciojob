@@ -1,0 +1,53 @@
+import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
+import { prepareGenieTurn } from "@/agent/genie";
+import { getModel } from "@/agent/model";
+import { authenticate, clientIp, errorResponse, rateLimit } from "@/lib/http";
+import { DomainError } from "@/core/errors";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+function textOf(m: UIMessage | undefined): string {
+  return (m?.parts ?? []).map((p) => (p.type === "text" ? p.text : "")).join(" ").trim();
+}
+
+export async function POST(req: Request) {
+  let turn: Awaited<ReturnType<typeof prepareGenieTurn>> | undefined;
+  try {
+    const ctx = await authenticate(req);
+    rateLimit(`chat:${ctx.userId}:${clientIp(req)}`, 30, 60_000);
+    const body = (await req.json()) as { id?: string; messages?: UIMessage[] };
+    const messages = (body.messages ?? []).slice(-40);
+    if (!body.id || !messages.length) throw new DomainError("INVALID_INPUT", "id and messages are required.");
+    const userMessages = messages.filter((m) => m.role === "user");
+    const lastUserText = textOf(userMessages.at(-1));
+
+    turn = await prepareGenieTurn({ db: ctx.db, userId: ctx.userId, conversationId: body.id, userTurn: userMessages.length, lastUserText });
+    const { model } = getModel();
+    const t = turn;
+    const result = streamText({
+      model,
+      system: t.system,
+      messages: convertToModelMessages(messages),
+      tools: t.tools,
+      stopWhen: stepCountIs(8),
+      temperature: 0.2,
+      onFinish: () => t.close(),
+      onError: () => t.close(),
+    });
+    return result.toUIMessageStreamResponse({
+      originalMessages: messages,
+      messageMetadata: ({ part }) => (part.type === "finish" ? { constraints: t.state.ledger, pending: t.state.pending } : undefined),
+      onFinish: async ({ messages: all }) => {
+        await t.save(all, textOf(all.find((m) => m.role === "user")));
+      },
+    });
+  } catch (e) {
+    await turn?.close();
+    if (e instanceof Error && /API_KEY|LLM_PROVIDER/.test(e.message)) {
+      return Response.json({ error: { code: "LLM_NOT_CONFIGURED", message: e.message } }, { status: 503 });
+    }
+    return errorResponse(e);
+  }
+}

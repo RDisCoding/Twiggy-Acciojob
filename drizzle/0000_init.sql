@@ -35,7 +35,7 @@ CREATE TABLE "carts" (
 );
 --> statement-breakpoint
 CREATE TABLE "conversations" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"id" text PRIMARY KEY NOT NULL,
 	"user_id" uuid NOT NULL,
 	"title" text DEFAULT 'New chat' NOT NULL,
 	"messages" jsonb DEFAULT '[]'::jsonb NOT NULL,

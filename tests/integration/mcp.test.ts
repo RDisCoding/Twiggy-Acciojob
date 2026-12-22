@@ -26,6 +26,9 @@ async function connect(token: string) {
     requestInit: { headers: { Authorization: `Bearer ${token}` } },
   });
   await client.connect(transport);
+  // Like Claude Desktop/Cursor: list tools first, so the SDK validates every structured
+  // result against the advertised output schema.
+  await client.listTools();
   return client;
 }
 

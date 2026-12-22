@@ -1,5 +1,5 @@
 {
-  "id": "7d352d78-2072-4b98-a773-8d0bfdc87653",
+  "id": "1178609d-067c-4612-94c6-a1c48d7af2a6",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -306,10 +306,9 @@
       "columns": {
         "id": {
           "name": "id",
-          "type": "uuid",
+          "type": "text",
           "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
+          "notNull": true
         },
         "user_id": {
           "name": "user_id",

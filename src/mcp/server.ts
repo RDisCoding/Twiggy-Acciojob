@@ -8,7 +8,7 @@ import { searchRestaurants, getMenu } from "@/core/catalog/search";
 import { addToCart, clearCart, updateCartItem, viewCart } from "@/core/cart";
 import { cancelOrder, placeOrder, previewOrder, trackOrder, usualOrders } from "@/core/orders/orders";
 import { getProfile, profileForOutput } from "@/core/profile";
-import { Cart, Dish, Order, OrderSummary, Restaurant } from "./schemas";
+import { Cart, Dish, obj, Order, OrderItem, OrderSummary, Restaurant } from "./schemas";
 
 export const SERVER_INSTRUCTIONS = `Twiggy food delivery (Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, Pune). You act for one signed-in user.
 
@@ -86,14 +86,14 @@ export function buildMcpServer(ctx: Ctx, opts: { source?: Source } = {}) {
         sort_by: z.enum(["relevance", "rating", "eta", "price"]).optional(),
         limit: z.number().int().min(1).max(10).optional().describe("Number of restaurants to return (default 5)."),
       },
-      outputSchema: {
+      outputSchema: obj({
         applied_filters: z.record(z.unknown()),
         results: z.array(Restaurant.extend({ matching_dishes: z.array(Dish.extend({ match: z.enum(["all_terms", "partial"]) })) })),
         total_matching_dishes: z.number(),
-        excluded: z.object({ by_diet: z.number(), by_allergen: z.number(), closed: z.number() }),
+        excluded: obj({ by_diet: z.number(), by_allergen: z.number(), closed: z.number() }),
         near_misses: z.array(Dish.extend({ restaurant_name: z.string(), violates: z.string() })).optional(),
         notes: z.array(z.string()),
-      },
+      }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async (args) => run("search_restaurants", args, () => searchRestaurants(ctx, args)),
@@ -114,12 +114,12 @@ export function buildMcpServer(ctx: Ctx, opts: { source?: Source } = {}) {
         spice_max: z.number().int().min(0).max(5).optional(),
         include_incompatible: z.boolean().optional().describe("Also list dishes the user cannot order, with the reason. They still cannot be added."),
       },
-      outputSchema: {
+      outputSchema: obj({
         restaurant: Restaurant,
         dishes: z.array(Dish.extend({ compatible: z.boolean(), reason: z.string().optional() })),
         hidden_incompatible_count: z.number(),
         notes: z.array(z.string()),
-      },
+      }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async (args) => run("get_menu", args, () => getMenu(ctx, args)),
@@ -138,11 +138,11 @@ export function buildMcpServer(ctx: Ctx, opts: { source?: Source } = {}) {
         replace_cart: z.boolean().optional().describe("Empty the cart first if it holds another restaurant's dishes. Only after the user agrees."),
         constraints: constraintsSchema,
       },
-      outputSchema: {
-        added: z.object({ dish_id: z.string(), name: z.string(), quantity: z.number(), unit_price: z.number() }),
+      outputSchema: obj({
+        added: obj({ dish_id: z.string(), name: z.string(), quantity: z.number(), unit_price: z.number() }),
         cart: Cart,
         notes: z.array(z.string()),
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (args) => run("add_to_cart", args, () => addToCart(ctx, args)),
@@ -157,7 +157,7 @@ export function buildMcpServer(ctx: Ctx, opts: { source?: Source } = {}) {
         dish_id: z.string().describe("A dish id currently in the cart."),
         quantity: z.number().int().min(0).max(50).describe("New quantity; 0 removes the dish."),
       },
-      outputSchema: Cart.shape,
+      outputSchema: Cart,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (args) => run("update_cart_item", args, () => updateCartItem(ctx, args)),
@@ -169,7 +169,7 @@ export function buildMcpServer(ctx: Ctx, opts: { source?: Source } = {}) {
       title: "Empty the cart",
       description: "Remove every item from the user's cart.",
       inputSchema: {},
-      outputSchema: Cart.shape,
+      outputSchema: Cart,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async () => run("clear_cart", {}, () => clearCart(ctx)),
@@ -181,7 +181,7 @@ export function buildMcpServer(ctx: Ctx, opts: { source?: Source } = {}) {
       title: "View the cart",
       description: "The user's current cart: items, total in rupees (no delivery fee or tax), delivery ETA, budget status and warnings.",
       inputSchema: {},
-      outputSchema: Cart.shape,
+      outputSchema: Cart,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => run("view_cart", {}, () => viewCart(ctx)),
@@ -197,14 +197,14 @@ export function buildMcpServer(ctx: Ctx, opts: { source?: Source } = {}) {
       inputSchema: {
         approved_total: z.number().optional().describe("Only after the user explicitly approved paying this amount (in rupees) in response to NEEDS_AMOUNT_APPROVAL."),
       },
-      outputSchema: {
+      outputSchema: obj({
         status: z.enum(["READY", "NEEDS_AMOUNT_APPROVAL"]),
         confirmation_id: z.string().optional(),
         expires_at: z.string().optional(),
         reasons: z.array(z.enum(["OVER_PROFILE_BUDGET", "ABOVE_2000"])).optional(),
         summary: OrderSummary,
         message_for_assistant: z.string(),
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (args) => run("preview_order", args, () => previewOrder(ctx, args)),
@@ -220,7 +220,7 @@ export function buildMcpServer(ctx: Ctx, opts: { source?: Source } = {}) {
       inputSchema: {
         confirmation_id: z.string().describe("The confirmation_id returned by preview_order with status READY."),
       },
-      outputSchema: Order.shape,
+      outputSchema: Order,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
     async (args) => run("place_order", args, () => placeOrder(ctx, args)),
@@ -232,7 +232,7 @@ export function buildMcpServer(ctx: Ctx, opts: { source?: Source } = {}) {
       title: "Track an order",
       description: "Current status and timeline of an order (PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED). Without order_id, the user's latest order.",
       inputSchema: { order_id: z.string().optional() },
-      outputSchema: Order.shape,
+      outputSchema: Order,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async (args) => run("track_order", args, () => trackOrder(ctx, args)),
@@ -244,7 +244,7 @@ export function buildMcpServer(ctx: Ctx, opts: { source?: Source } = {}) {
       title: "Cancel an order",
       description: "Cancel an order. Allowed only while it is PLACED or ACCEPTED, before the restaurant starts preparing it.",
       inputSchema: { order_id: z.string(), reason: z.string().optional() },
-      outputSchema: Order.shape,
+      outputSchema: Order,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async (args) => run("cancel_order", args, () => cancelOrder(ctx, args)),
@@ -256,19 +256,19 @@ export function buildMcpServer(ctx: Ctx, opts: { source?: Source } = {}) {
       title: "Get the user's profile",
       description: "The user's diet, allergens, default budget, city and delivery address, plus their usual orders (most frequent past orders) for 'the usual' requests.",
       inputSchema: {},
-      outputSchema: {
+      outputSchema: obj({
         name: z.string(),
         diet: z.string(),
         allergens: z.array(z.string()),
         default_budget: z.number(),
         city: z.string(),
-        deliver_to: z.object({ locality: z.string(), address: z.string() }),
-        usual_orders: z.array(z.object({
+        deliver_to: obj({ locality: z.string(), address: z.string() }),
+        usual_orders: z.array(obj({
           restaurant_id: z.string(), restaurant_name: z.string(),
-          items: z.array(z.object({ dish_id: z.string(), name: z.string(), quantity: z.number(), unit_price: z.number() })),
+          items: z.array(OrderItem),
           times_ordered: z.number(), last_ordered: z.string(), last_total: z.number(),
         })),
-      },
+      }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => run("get_profile", {}, async () => ({ ...profileForOutput(await getProfile(ctx.db, ctx.userId)), usual_orders: await usualOrders(ctx) })),
