@@ -249,10 +249,10 @@ export function searchWithProfile(catalog: Catalog, profile: Profile, params: Se
   const notes: string[] = [];
   if (diet !== "nonveg") notes.push(`Only ${diet}-compatible dishes are shown (from the user's profile${params.diet || params.veg_only || q.diet ? " and this request" : ""}).`);
   if (allergens.length) notes.push(`Dishes containing ${allergens.join(", ")} are excluded.`);
-  if (excluded.by_allergen || excluded.by_diet) {
+  if (q.tokens.length && (excluded.by_allergen || excluded.by_diet)) {
     notes.push(`${excluded.by_allergen + excluded.by_diet} matching dish(es) were hidden because they conflict with the user's diet or allergens. They cannot be ordered for this user.`);
   }
-  if (excluded.closed) notes.push(`${excluded.closed} matching dish(es) are at restaurants that are closed now.`);
+  if (q.tokens.length && excluded.closed) notes.push(`${excluded.closed} matching dish(es) are at restaurants that are closed now.`);
   if (results.length && !results[0].matching_dishes[0].match.startsWith("all") && q.tokens.length) {
     notes.push(`No dish matched every search word ("${q.tokens.join(" ")}"); these are partial matches. Tell the user before suggesting them.`);
   }
