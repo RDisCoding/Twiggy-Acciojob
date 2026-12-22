@@ -63,7 +63,7 @@ function stem(t: string): string {
 }
 
 const ETA_RE = /\b(?:in|within|under|below|less than|max)\s*(\d{1,3})\s*(?:min|mins|minutes)\b/;
-const PRICE_RE = /(?:under|below|less than|within|upto|up to|max|budget(?: of)?|cheaper than)\s*(?:rs\.?|₹|inr)?\s*(\d{2,5})\b(?!\s*(?:min|mins|minutes))/;
+const PRICE_RE = /(?:under|below|less than|within|upto|up to|max|budget(?: of)?|cheaper than)\s*(?:rs\.?|₹|inr)?\s*(\d{1,2}(?:,\d{2,3})+|\d{2,5})\b(?!\s*(?:min|mins|minutes))/;
 const ALLERGEN_PHRASES = [
   /\b(?:no|without|avoid|zero|minus|allergic to|allergy to|free of)\s+((?:tree[\s_]nuts?|[a-z]+))/g,
   /\b((?:tree[\s_]nuts?|[a-z]+))[\s-]free\b/g,
@@ -85,7 +85,7 @@ export function interpretQuery(query: string | undefined) {
   if (eta) { maxEta = Number(eta[1]); text = text.replace(eta[0], " "); }
   let maxPrice: number | undefined;
   const price = PRICE_RE.exec(text);
-  if (price) { maxPrice = Number(price[1]); text = text.replace(price[0], " "); }
+  if (price) { maxPrice = Number(price[1].replace(/,/g, "")); text = text.replace(price[0], " "); }
 
   const allergenWords: string[] = [];
   for (const re of ALLERGEN_PHRASES) {

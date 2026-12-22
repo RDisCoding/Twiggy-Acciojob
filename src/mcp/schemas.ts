@@ -4,7 +4,6 @@ import { z } from "zod";
 // structuredContent against these (as JSON Schema), so every object is declared with obj(),
 // which allows extra fields: adding a field to a response must never break a client.
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const obj = <T extends z.ZodRawShape>(shape: T) => z.object(shape).passthrough();
 
 export const Eta = obj({

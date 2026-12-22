@@ -125,3 +125,13 @@ describe("cities and ETA", () => {
     expect(computeEta(15, a, b)).toEqual({ eta_minutes: 15 + 11, prep_minutes: 15, travel_minutes: 11, distance_km: 3.3 });
   });
 });
+
+describe("budget parsing", () => {
+  it("reads amounts with Indian comma grouping and ignores bare amounts", () => {
+    expect(interpretQuery("biryani under ₹1,500").maxPrice).toBe(1500);
+    expect(interpretQuery("budget of rs 2,000").maxPrice).toBe(2000);
+    expect(interpretQuery("in 30 minutes under 250")).toMatchObject({ maxPrice: 250, maxEta: 30 });
+    // Approving an amount must not turn into a new budget limit.
+    expect(interpretQuery("Yes, I approve paying ₹2,340").maxPrice).toBeUndefined();
+  });
+});
