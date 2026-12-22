@@ -19,8 +19,13 @@ export async function POST(req: Request) {
     const ctx = await authenticate(req);
     rateLimit(`chat:${ctx.userId}:${clientIp(req)}`, 30, 60_000);
     const body = (await req.json()) as { id?: string; messages?: UIMessage[] };
-    const messages = (body.messages ?? []).slice(-40);
+    // The full history is saved and used to count turns (the consent gate compares turn numbers),
+    // but only the most recent messages are sent to the model.
+    const messages = body.messages ?? [];
     if (!body.id || !messages.length) throw new DomainError("INVALID_INPUT", "id and messages are required.");
+    let recent = messages.slice(-40);
+    const firstUser = recent.findIndex((m) => m.role === "user");
+    if (firstUser > 0) recent = recent.slice(firstUser); // some providers require the history to start with the user
     const userMessages = messages.filter((m) => m.role === "user");
     const lastUserText = textOf(userMessages.at(-1));
 
@@ -30,7 +35,7 @@ export async function POST(req: Request) {
     const result = streamText({
       model,
       system: t.system,
-      messages: convertToModelMessages(messages),
+      messages: convertToModelMessages(recent),
       tools: t.tools,
       stopWhen: stepCountIs(GENIE_MAX_STEPS),
       temperature: GENIE_TEMPERATURE,
