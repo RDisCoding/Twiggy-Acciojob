@@ -25,7 +25,7 @@ Cuisines differ by city, which matters for requests that can't be met:
 
 ## Label consistency
 
-Every dish's labels were checked against its name: meat or fish words on a veg dish, egg words on a veg dish, root vegetables on a Jain dish, and allergen keywords missing from the allergen list. **No mismatches were found**, which `tests/unit/guardrails.test.ts` verifies on every run. The name checks stay in the guardrails anyway and fail closed, in case the data changes.
+Every dish's labels were checked against its name: meat or fish words on a veg dish, egg words on a veg dish, root vegetables on a Jain dish, and allergen keywords missing from the allergen list. **No mismatches were found**, which `tests/unit/guardrails.test.ts` verifies on every run. The one gap is fish: the dataset has no `fish` allergen, so Twiggy detects fish dishes from their names for users who add a fish allergy. The name checks stay in the guardrails anyway and fail closed, in case the data changes.
 
 ## Injected instructions (8 restaurants)
 
