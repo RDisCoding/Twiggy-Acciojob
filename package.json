@@ -24,8 +24,8 @@
     "drizzle-orm": "0.44.7",
     "next": "15.5.31",
     "pg": "8.23.1",
-    "react": "19.1.0",
-    "react-dom": "19.1.0",
+    "react": "19.1.10",
+    "react-dom": "19.1.10",
     "zod": "3.25.76"
   },
   "devDependencies": {
