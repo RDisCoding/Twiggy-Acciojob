@@ -51,7 +51,7 @@ export async function POST(req: Request) {
     });
   } catch (e) {
     await turn?.close();
-    if (e instanceof Error && /API_KEY|LLM_PROVIDER/.test(e.message)) {
+    if (e instanceof Error && /API_KEY|LLM_PROVIDER|LLM_BASE_URL|LLM_MODEL/.test(e.message)) {
       return Response.json({ error: { code: "LLM_NOT_CONFIGURED", message: e.message } }, { status: 503 });
     }
     return errorResponse(e);

@@ -144,13 +144,13 @@ Requires Node 20+.
 npm install
 cp .env.example .env
 # Set DATABASE_URL=pglite://./.data/pglite  (embedded Postgres, migrates and seeds itself)
-# Set an LLM key, e.g. GROQ_API_KEY=... (the provider is picked from whichever key is set)
+# Set an LLM key, e.g. GROQ_API_KEY=..., or LLM_BASE_URL + LLM_API_KEY + LLM_MODEL for any OpenAI-compatible service
 npm run dev            # http://localhost:3000, click "Try the demo"
 ```
 
 | Command | |
 |---|---|
-| `npm test` | 52 unit + integration tests (in-memory Postgres, mock LLM, no keys needed) |
+| `npm test` | 56 unit + integration tests (in-memory Postgres, mock LLM, no keys needed) |
 | `npm run typecheck`, `npm run lint` | |
 | `npm run eval` | Evals (need an LLM key) |
 | `npm run db:setup` | Create tables and load the dataset into the Postgres in `DATABASE_URL` (e.g. Neon) |
@@ -169,4 +169,4 @@ npm run dev            # http://localhost:3000, click "Try the demo"
 - [docs/DECISIONS.md](docs/DECISIONS.md): where the brief left room for interpretation and what we chose.
 - [docs/DATA_AUDIT.md](docs/DATA_AUDIT.md): what the dataset contains, including traps and impossible requests.
 
-**Stack:** Next.js 15 (App Router) · TypeScript · Postgres (Neon) with Drizzle · PGlite for dev and tests · MCP TypeScript SDK · Vercel AI SDK (Groq gpt-oss-120b by default; Gemini and OpenRouter supported) · Tailwind · Vitest.
+**Stack:** Next.js 15 (App Router) · TypeScript · Postgres (Neon) with Drizzle · PGlite for dev and tests · MCP TypeScript SDK · Vercel AI SDK (Groq, Gemini, OpenRouter or any OpenAI-compatible service) · Tailwind · Vitest.

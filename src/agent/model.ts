@@ -11,9 +11,10 @@ const DEFAULT_MODELS: Record<string, string> = {
   openrouter: "google/gemini-2.5-flash",
 };
 
-/** LLM_PROVIDER if set, otherwise the first provider whose API key is present. */
+/** LLM_PROVIDER if set, otherwise LLM_BASE_URL's service, otherwise the first provider whose API key is present. */
 function defaultProvider(): string {
   if (process.env.LLM_PROVIDER) return process.env.LLM_PROVIDER;
+  if (process.env.LLM_BASE_URL) return "openai-compatible";
   if (process.env.GROQ_API_KEY) return "groq";
   if (process.env.GOOGLE_GENERATIVE_AI_API_KEY) return "google";
   if (process.env.OPENROUTER_API_KEY) return "openrouter";
@@ -24,7 +25,8 @@ function defaultProvider(): string {
 export function getModel(override?: Partial<ModelInfo>): { model: LanguageModel; info: ModelInfo } {
   const provider = (override?.provider ?? defaultProvider()).toLowerCase();
   const modelId = override?.modelId ?? (process.env.LLM_MODEL || DEFAULT_MODELS[provider]);
-  if (!modelId) throw new Error(`Unknown LLM_PROVIDER "${provider}". Use google, groq or openrouter.`);
+  if (provider === "openai-compatible") return openAICompatible(modelId);
+  if (!modelId) throw new Error(`Unknown LLM_PROVIDER "${provider}". Use groq, google, openrouter or openai-compatible.`);
   switch (provider) {
     case "google": {
       const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
@@ -43,6 +45,31 @@ export function getModel(override?: Partial<ModelInfo>): { model: LanguageModel;
       return { model: openrouter.chatModel(modelId), info: { provider, modelId } };
     }
     default:
-      throw new Error(`Unknown LLM_PROVIDER "${provider}". Use google, groq or openrouter.`);
+      throw new Error(`Unknown LLM_PROVIDER "${provider}". Use groq, google, openrouter or openai-compatible.`);
+  }
+}
+
+/**
+ * Any service with an OpenAI-style /chat/completions API (Cerebras, Mistral, Together, DeepSeek, NVIDIA, …):
+ * LLM_BASE_URL, LLM_API_KEY and LLM_MODEL. The provider is reported by the service's name, e.g. "cerebras".
+ */
+function openAICompatible(modelId: string | undefined): { model: LanguageModel; info: ModelInfo } {
+  const baseURL = process.env.LLM_BASE_URL;
+  const apiKey = process.env.LLM_API_KEY;
+  if (!baseURL) throw new Error("LLM_BASE_URL is not set (e.g. https://api.cerebras.ai/v1).");
+  if (!apiKey) throw new Error("LLM_API_KEY is not set.");
+  if (!modelId) throw new Error("LLM_MODEL is required with LLM_BASE_URL.");
+  const provider = serviceName(baseURL);
+  return { model: createOpenAICompatible({ name: provider, baseURL, apiKey }).chatModel(modelId), info: { provider, modelId } };
+}
+
+/** "https://api.cerebras.ai/v1" → "cerebras", "https://integrate.api.nvidia.com/v1" → "nvidia". */
+export function serviceName(baseURL: string): string {
+  try {
+    const parts = new URL(baseURL).hostname.split(".").slice(0, -1);
+    const name = parts.filter((p) => !["api", "integrate", "models", "www", "inference"].includes(p)).at(-1);
+    return name || "openai-compatible";
+  } catch {
+    return "openai-compatible";
   }
 }
