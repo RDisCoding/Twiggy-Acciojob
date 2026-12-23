@@ -5,10 +5,10 @@
  *   npm run eval -- --suite mcp           # plain agent on the MCP server, adversarial traps
  *   npm run eval -- --suite all --repeat 3 --concurrency 4
  *   npm run eval -- --only 1,4,5          # a subset
- *   npm run eval -- --provider groq --model llama-3.3-70b-versatile
+ *   npm run eval -- --provider groq --model openai/gpt-oss-20b
  *
  * Uses an isolated in-memory Postgres per worker (seeded from data/), never your real database.
- * Needs an LLM key in .env.local (see .env.example). Writes evals/results/<suite>-latest.{json,md}.
+ * Needs an LLM key in .env (see .env.example). Writes evals/results/<suite>-latest.{json,md}.
  */
 import fs from "node:fs";
 import path from "node:path";

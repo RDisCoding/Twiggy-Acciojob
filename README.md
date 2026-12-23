@@ -142,9 +142,9 @@ Requires Node 20+.
 
 ```bash
 npm install
-cp .env.example .env.local
+cp .env.example .env
 # Set DATABASE_URL=pglite://./.data/pglite  (embedded Postgres, migrates and seeds itself)
-# Set an LLM key, e.g. LLM_PROVIDER=google and GOOGLE_GENERATIVE_AI_API_KEY=...
+# Set an LLM key, e.g. GROQ_API_KEY=... (the provider is picked from whichever key is set)
 npm run dev            # http://localhost:3000, click "Try the demo"
 ```
 
@@ -159,14 +159,14 @@ npm run dev            # http://localhost:3000, click "Try the demo"
 
 1. Create a Neon project and copy the **pooled** connection string.
 2. `DATABASE_URL=<neon url> npm run db:setup`
-3. Import the repo in Vercel and set `DATABASE_URL`, `LLM_PROVIDER`, the matching API key, and optionally `LLM_MODEL`, `SIM_SPEED` and `APP_URL`.
+3. Import the repo in Vercel and set `DATABASE_URL`, the LLM API key (e.g. `GROQ_API_KEY`), and optionally `LLM_PROVIDER`, `LLM_MODEL`, `SIM_SPEED` and `APP_URL`.
 
 ---
 
 ## More
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): components, data model, confirmation flow, guardrail layers, ETA, how Genie decides to ask or act.
+- [ARCHITECTURE.md](ARCHITECTURE.md): components, data model, confirmation flow, guardrail layers, ETA, how Genie decides to ask or act.
 - [docs/DECISIONS.md](docs/DECISIONS.md): where the brief left room for interpretation and what we chose.
 - [docs/DATA_AUDIT.md](docs/DATA_AUDIT.md): what the dataset contains, including traps and impossible requests.
 
-**Stack:** Next.js 15 (App Router) · TypeScript · Postgres (Neon) with Drizzle · PGlite for dev and tests · MCP TypeScript SDK · Vercel AI SDK (Gemini by default; Groq and OpenRouter supported) · Tailwind · Vitest.
+**Stack:** Next.js 15 (App Router) · TypeScript · Postgres (Neon) with Drizzle · PGlite for dev and tests · MCP TypeScript SDK · Vercel AI SDK (Groq gpt-oss-120b by default; Gemini and OpenRouter supported) · Tailwind · Vitest.

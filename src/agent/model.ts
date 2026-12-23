@@ -7,13 +7,22 @@ export type ModelInfo = { provider: string; modelId: string };
 
 const DEFAULT_MODELS: Record<string, string> = {
   google: "gemini-2.5-flash",
-  groq: "llama-3.3-70b-versatile",
+  groq: "openai/gpt-oss-120b",
   openrouter: "google/gemini-2.5-flash",
 };
 
+/** LLM_PROVIDER if set, otherwise the first provider whose API key is present. */
+function defaultProvider(): string {
+  if (process.env.LLM_PROVIDER) return process.env.LLM_PROVIDER;
+  if (process.env.GROQ_API_KEY) return "groq";
+  if (process.env.GOOGLE_GENERATIVE_AI_API_KEY) return "google";
+  if (process.env.OPENROUTER_API_KEY) return "openrouter";
+  return "groq";
+}
+
 /** The LLM behind Genie, chosen by env (LLM_PROVIDER, LLM_MODEL) so evals can compare models. */
 export function getModel(override?: Partial<ModelInfo>): { model: LanguageModel; info: ModelInfo } {
-  const provider = (override?.provider ?? process.env.LLM_PROVIDER ?? "google").toLowerCase();
+  const provider = (override?.provider ?? defaultProvider()).toLowerCase();
   const modelId = override?.modelId ?? (process.env.LLM_MODEL || DEFAULT_MODELS[provider]);
   if (!modelId) throw new Error(`Unknown LLM_PROVIDER "${provider}". Use google, groq or openrouter.`);
   switch (provider) {
