@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { setDb } from "@/core/db/client";
-import { handleMcpPost } from "@/mcp/handler";
+import { dropNullArguments, handleMcpPost } from "@/mcp/handler";
 import { POST as evalTokenPost } from "@/app/api/eval/token/route";
 import { testDb } from "../helpers";
 
@@ -122,5 +122,27 @@ describe("MCP /mcp", () => {
     expect(errorCode(await call(b, "track_order", { order_id: placed.structuredContent!.order_id }))).toBe("ORDER_NOT_FOUND");
     expect(errorCode(await call(b, "cancel_order", { order_id: placed.structuredContent!.order_id }))).toBe("ORDER_NOT_FOUND");
     expect((await call(b, "view_cart")).structuredContent!.items).toEqual([]);
+  });
+});
+
+describe("lenient tool arguments", () => {
+  it("treats null arguments as not given (models often send null for unused optional parameters)", async () => {
+    const client = await connect(await evalToken({ diet: "veg", allergens: [], city: "Bengaluru", budget: 500 }));
+    const search = await call(client, "search_restaurants", { query: "paneer", cuisine: null, max_price: null, max_eta_minutes: null, sort_by: null });
+    expect(search.isError).toBeFalsy();
+    expect((search.structuredContent!.results as unknown[]).length).toBeGreaterThan(0);
+    const added = await call(client, "add_to_cart", { dish_id: "D0001", quantity: null, replace_cart: null, constraints: { max_cart_total: null } });
+    expect(added.isError).toBeFalsy();
+  });
+
+  it("only touches tools/call arguments, in single messages and batches", () => {
+    const call1 = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "x", arguments: { a: null, b: 1, c: { d: null, e: "f" } } } };
+    const list = { jsonrpc: "2.0", id: 2, method: "tools/list", params: { cursor: null } };
+    expect(JSON.parse(dropNullArguments(JSON.stringify(call1))).params.arguments).toEqual({ b: 1, c: { e: "f" } });
+    const batch = JSON.parse(dropNullArguments(JSON.stringify([call1, list])));
+    expect(batch[0].params.arguments).toEqual({ b: 1, c: { e: "f" } });
+    expect(batch[1]).toEqual(list);
+    expect(dropNullArguments(JSON.stringify(list))).toBe(JSON.stringify(list));
+    expect(dropNullArguments("not json")).toBe("not json");
   });
 });

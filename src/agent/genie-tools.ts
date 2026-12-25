@@ -28,8 +28,8 @@ const SPECS: Record<string, ToolSpec> = {
     params: {
       query: "Dish, cuisine or mood, e.g. 'paneer', 'biryani', 'something spicy'",
       cuisine: "South Indian, North Indian, Chinese, Biryani, Street Food, Healthy, Desserts or Seafood",
-      max_price: "Max price per dish, ₹",
-      max_eta_minutes: null,
+      max_price: "Max price per dish, ₹. Only a limit the user stated",
+      max_eta_minutes: "Only a limit the user stated",
       spice_min: "'spicy' = 3 or more",
       spice_max: "'mild' or 'less spicy' = 2 or less",
       exclude_allergens: null,
@@ -87,11 +87,7 @@ function nullable(s: JsonSchema): JsonSchema {
   return { ...s, type: [s.type, "null"], ...(Array.isArray(s.enum) ? { enum: [...s.enum, null] } : {}) };
 }
 
-export function withoutNulls<T>(v: T): T {
-  if (Array.isArray(v)) return v.map(withoutNulls) as T;
-  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, withoutNulls(x)])) as T;
-  return v;
-}
+export { withoutNulls } from "@/lib/nulls";
 
 /** Genie's version of an MCP tool definition, or null when Genie should not get the tool. */
 export function genieToolDefinition(name: string, description: string | undefined, inputSchema: unknown): { description: string; inputSchema: JsonSchema } | null {

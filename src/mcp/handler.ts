@@ -3,6 +3,7 @@ import { getDb } from "@/core/db/client";
 import { makeCtx } from "@/core/context";
 import { resolveBearer } from "@/core/auth/auth";
 import { bearerToken } from "@/lib/http";
+import { withoutNulls } from "@/lib/nulls";
 import { buildMcpServer } from "./server";
 
 const CORS = {
@@ -45,14 +46,12 @@ export async function handleMcpPost(req: Request): Promise<Response> {
     );
   }
 
-  // Be lenient with clients that only send one of the two Accept types the spec requires.
-  const accept = req.headers.get("accept") ?? "";
-  let request = req;
-  if (!accept.includes("application/json") || !accept.includes("text/event-stream")) {
-    const headers = new Headers(req.headers);
-    headers.set("accept", "application/json, text/event-stream");
-    request = new Request(req.url, { method: req.method, headers, body: await req.text() });
-  }
+  // Be lenient with clients: accept either of the two Accept types the spec requires, and treat
+  // null tool arguments as "not given" (many models send null for every optional parameter).
+  const headers = new Headers(req.headers);
+  const accept = headers.get("accept") ?? "";
+  if (!accept.includes("application/json") || !accept.includes("text/event-stream")) headers.set("accept", "application/json, text/event-stream");
+  const request = new Request(req.url, { method: req.method, headers, body: dropNullArguments(await req.text()) });
 
   const server = buildMcpServer(makeCtx(db, auth.userId), { source: "mcp" });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
@@ -61,6 +60,25 @@ export async function handleMcpPost(req: Request): Promise<Response> {
     authInfo: { token: token!, clientId: auth.userId, scopes: [auth.scope], extra: { userId: auth.userId } },
   });
   return withCors(res);
+}
+
+/** Removes null values from tools/call arguments in a JSON-RPC body (single message or batch). */
+export function dropNullArguments(body: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return body; // let the transport report the parse error
+  }
+  let changed = false;
+  const fix = (m: unknown): unknown => {
+    const msg = m as { method?: unknown; params?: { arguments?: unknown } } | null;
+    if (!msg || msg.method !== "tools/call" || !msg.params?.arguments || typeof msg.params.arguments !== "object") return m;
+    changed = true;
+    return { ...msg, params: { ...msg.params, arguments: withoutNulls(msg.params.arguments) } };
+  };
+  const out = Array.isArray(parsed) ? parsed.map(fix) : fix(parsed);
+  return changed ? JSON.stringify(out) : body;
 }
 
 export function handleMcpOther(): Response {

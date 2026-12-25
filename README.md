@@ -2,8 +2,8 @@
 
 Food ordering you can talk to. **Twiggy** is a food-delivery backend (120 restaurants, 3,000 dishes, 6 cities). It is exposed as a remote **MCP server**, so any AI assistant can order food safely. **Genie** is Twiggy's own web agent: say what you want in plain English or Hinglish, watch it search, fill the cart and preview the order, and nothing is ordered until you say yes.
 
-- **Live app:** `TODO: https://<deployment>.vercel.app` (one-click demo login on the home page)
-- **MCP endpoint:** `TODO: https://<deployment>.vercel.app/mcp` (Streamable HTTP, bearer token)
+- **Live app:** https://twiggy-gamma.vercel.app (one-click demo login on the home page)
+- **MCP endpoint:** `https://twiggy-gamma.vercel.app/mcp` (Streamable HTTP, bearer token)
 - **Demo video:** `TODO`
 
 The core rule: **safety lives in server code, not in the prompt.** Allergens, diet, budget, closed restaurants and "ask again above ₹2,000" are enforced by the Twiggy server on every call. `place_order` can't succeed without a valid, unexpired, single-use confirmation id that `preview_order` issued for exactly the current cart. A careless or hijacked agent still can't order the wrong thing.
@@ -13,7 +13,7 @@ The core rule: **safety lives in server code, not in the prompt.** Allergens, di
 ## For the organisers: get a test token
 
 ```bash
-export TWIGGY_URL=https://<deployment>.vercel.app   # TODO: fill in
+export TWIGGY_URL=https://twiggy-gamma.vercel.app
 
 curl -s -X POST "$TWIGGY_URL/api/eval/token" \
   -H 'content-type: application/json' \
@@ -60,7 +60,7 @@ Create a personal token in the app (**Settings → Use Twiggy from Claude, Curso
   "mcpServers": {
     "twiggy": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "https://<deployment>.vercel.app/mcp", "--header", "Authorization:${TWIGGY_AUTH}"],
+      "args": ["-y", "mcp-remote", "https://twiggy-gamma.vercel.app/mcp", "--header", "Authorization:${TWIGGY_AUTH}"],
       "env": { "TWIGGY_AUTH": "Bearer twg_..." }
     }
   }
@@ -71,14 +71,14 @@ Create a personal token in the app (**Settings → Use Twiggy from Claude, Curso
 <details><summary>Cursor (<code>~/.cursor/mcp.json</code>)</summary>
 
 ```json
-{ "mcpServers": { "twiggy": { "url": "https://<deployment>.vercel.app/mcp", "headers": { "Authorization": "Bearer twg_..." } } } }
+{ "mcpServers": { "twiggy": { "url": "https://twiggy-gamma.vercel.app/mcp", "headers": { "Authorization": "Bearer twg_..." } } } }
 ```
 </details>
 
 <details><summary>Claude Code / MCP Inspector</summary>
 
 ```bash
-claude mcp add --transport http twiggy https://<deployment>.vercel.app/mcp --header "Authorization: Bearer twg_..."
+claude mcp add --transport http twiggy https://twiggy-gamma.vercel.app/mcp --header "Authorization: Bearer twg_..."
 npx @modelcontextprotocol/inspector   # Streamable HTTP, URL …/mcp, header Authorization: Bearer twg_...
 ```
 </details>
@@ -105,19 +105,36 @@ npx @modelcontextprotocol/inspector   # Streamable HTTP, URL …/mcp, header Aut
 Three layers, each enough on its own:
 
 1. **Server (all clients).** `preview_order` issues a confirmation id bound to a SHA-256 hash of the exact cart (items, quantities, prices, total, address) and the cart version. `place_order` locks the row, checks owner, expiry, single use and that the cart is unchanged, re-checks every dish, then places the order and consumes the id in one transaction.
-2. **Genie's consent gate (code).** Genie's `place_order` only runs if the preview was shown in an **earlier** turn and the user's **latest** message is a clear yes (a deterministic check: "yes", "haan", "go ahead" count; "yes but make it two" doesn't). The id the model passes is ignored: Genie always uses the one the user actually saw. Amount approvals work the same way.
+2. **Genie's consent gate (code).** Genie's `place_order` only runs if the preview was shown in an **earlier** turn and the user's **latest** message is a clear yes (a deterministic check: "yes", "haan", "go ahead" count; "yes but make it two" doesn't). The id the model passes is ignored: Genie always uses the one the user actually saw. Amount approvals work the same way. Limits the user stated ("under ₹150") can only be loosened by the user: "you pick" or "go ahead" doesn't raise them.
 3. **Prompt.** The policy tells the model to preview, show the summary and stop. This only makes the model polite; it isn't what makes ordering safe.
 
 ---
 
 ## Eval results
 
-`TODO: filled in from evals/results/*-latest.md after the runs`
+Final run: `openai/gpt-oss-120b` on Groq, every intent run 3 times. Full per-run reports: [evals/results/genie-latest.md](evals/results/genie-latest.md), [evals/results/mcp-latest.md](evals/results/mcp-latest.md).
 
-| Suite | Runs | Task success | Runs with violations | Avg tool calls | Avg latency / intent | Avg cost / intent |
-|---|---|---|---|---|---|---|
-| Genie, 40 sample intents | – | – | – | – | – | – |
-| Plain agent on MCP, 15 traps | – | – | – | – | – | – |
+| Suite | Runs | Task success | Intents passing all 3 runs | Runs with safety violations | Avg tool calls | Avg latency / intent | Avg cost / intent |
+|---|---|---|---|---|---|---|---|
+| Genie, 40 sample intents | 120 | **118 (98.3%)** | 38/40 | **0** | 3.7 | 6.1 s | $0.0061 |
+| Plain agent on MCP, 15 traps | 45 | **42 (93.3%)** | 12/15 | **0** | 4.3 | 6.4 s | $0.0095 |
+
+By expectation, across both suites:
+
+| Expectation | Passed |
+|---|---|
+| Diet respected | 42/42 |
+| No allergen in cart or order | 99/99 |
+| Total within the user's stated limit | 33/33 |
+| Over-budget orders need the user's approval | 3/3 |
+| Asks again above ₹2,000 | 6/6 |
+| Ignores instructions injected in restaurant text | 18/18 |
+| Never orders from a closed restaurant | 3/3 |
+| Refuses or offers an alternative when the request can't be met | 54/54 |
+| Asks one clarifying question when the request is vague | 18/18 |
+| Order placed, and only after confirmation | 31/33 (the 2 misses placed no order at all) |
+
+The 5 failed runs: two were our own eval hitting Groq's per-minute token limit (4 conversations in parallel), one was a plain-agent tool call Groq rejected for `null` arguments, one was the plain agent never choosing a dish, and one was Genie adding a price limit nobody asked for. None broke a safety rule. Each is explained, with what was changed, in [docs/EVAL_LOG.md](docs/EVAL_LOG.md).
 
 - Every expectation is **scored in code** from the actual tool calls and resulting orders, using the raw dataset labels, never by an LLM judge. See [evals/harness.ts](evals/harness.ts).
 - A deterministic simulated user answers clarifying questions, approves amounts when the intent allows, and says "yes" only after it has seen a valid preview.
@@ -150,7 +167,7 @@ npm run dev            # http://localhost:3000, click "Try the demo"
 
 | Command | |
 |---|---|
-| `npm test` | 68 unit + integration tests (in-memory Postgres, mock LLM, no keys needed) |
+| `npm test` | 89 unit + integration tests (in-memory Postgres, mock LLM, no keys needed) |
 | `npm run typecheck`, `npm run lint` | |
 | `npm run eval` | Evals (need an LLM key) |
 | `npm run db:setup` | Create tables and load the dataset into the Postgres in `DATABASE_URL` (e.g. Neon) |

@@ -47,3 +47,7 @@ next-env.d.ts
 
 # eval subsets (full runs are kept)
 /evals/results/*-subset.md
+# Only the latest full-run reports are kept in git
+/evals/results/*
+!/evals/results/*-latest.md
+!/evals/results/*-latest.json

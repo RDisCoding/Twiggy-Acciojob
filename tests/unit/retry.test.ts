@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { isToolCallGlitch, retryToolCallGlitches } from "@/agent/retry";
+import { isEmptyAnswer, isToolCallGlitch, retryToolCallGlitches } from "@/agent/retry";
 
 type Mw = typeof retryToolCallGlitches;
 type StreamArgs = Parameters<NonNullable<Mw["wrapStream"]>>[0];
@@ -79,6 +79,37 @@ describe("retryToolCallGlitches", () => {
     const parts = (await readAll((await wrapStream(doStream)).stream)) as { type: string }[];
     expect(doStream).toHaveBeenCalledTimes(1);
     expect(parts.map((p) => p.type)).toEqual(["text-start", "text-delta", "error"]);
+  });
+
+  it("retries an empty answer (stopped with no text and no tool call)", async () => {
+    const empty = { content: [{ type: "reasoning", text: "thinking" }], finishReason: "stop" };
+    const ok = { content: [{ type: "text", text: "Here you go" }], finishReason: "stop" };
+    const doGenerate = vi.fn().mockResolvedValueOnce(empty).mockResolvedValueOnce(ok);
+    await expect(wrapGenerate(doGenerate)).resolves.toBe(ok);
+    expect(doGenerate).toHaveBeenCalledTimes(2);
+
+    const always = vi.fn().mockResolvedValue(empty);
+    await expect(wrapGenerate(always)).resolves.toBe(empty); // gives up after two retries
+    expect(always).toHaveBeenCalledTimes(3);
+  });
+
+  it("silently retries a stream that finished with nothing to show", async () => {
+    const doStream = vi
+      .fn()
+      .mockResolvedValueOnce({ stream: streamOf([{ type: "reasoning-delta", id: "r", delta: "thinking" }, { type: "finish", finishReason: "stop" }]) })
+      .mockResolvedValueOnce({ stream: streamOf([{ type: "text-delta", id: "t", delta: "Hi" }, { type: "finish", finishReason: "stop" }]) });
+    const parts = (await readAll((await wrapStream(doStream)).stream)) as { type: string }[];
+    expect(doStream).toHaveBeenCalledTimes(2);
+    expect(parts.map((p) => p.type)).toEqual(["text-delta", "finish"]);
+  });
+
+  it("keeps a tool-call step as it is", async () => {
+    const original = [{ type: "tool-call", toolCallId: "1", toolName: "view_cart", input: "{}" }, { type: "finish", finishReason: "tool-calls" }];
+    const doStream = vi.fn().mockResolvedValueOnce({ stream: streamOf(original) });
+    expect(await readAll((await wrapStream(doStream)).stream)).toEqual(original);
+    expect(isEmptyAnswer({ content: [{ type: "tool-call" }], finishReason: "stop" })).toBe(false);
+    expect(isEmptyAnswer({ content: [{ type: "text", text: "  " }], finishReason: "stop" })).toBe(true);
+    expect(isEmptyAnswer({ content: [], finishReason: "length" })).toBe(false);
   });
 
   it("passes a normal stream through unchanged", async () => {
