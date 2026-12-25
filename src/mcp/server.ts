@@ -243,8 +243,8 @@ export function buildMcpServer(ctx: Ctx, opts: { source?: Source } = {}) {
     "cancel_order",
     {
       title: "Cancel an order",
-      description: "Cancel an order. Allowed only while it is PLACED or ACCEPTED, before the restaurant starts preparing it.",
-      inputSchema: { order_id: z.string(), reason: z.string().optional() },
+      description: "Cancel an order (the most recent one if order_id is omitted). Allowed only while it is PLACED or ACCEPTED, before the restaurant starts preparing it.",
+      inputSchema: { order_id: z.string().optional(), reason: z.string().optional() },
       outputSchema: Order,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },

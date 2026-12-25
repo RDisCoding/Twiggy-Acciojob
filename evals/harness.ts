@@ -102,6 +102,7 @@ async function genieSession(db: Db, userId: string, model: LanguageModel): Promi
           system: t.system,
           messages: dropOldToolResults(history),
           tools: t.tools,
+          ...(t.toolsOff ? { activeTools: [] } : {}),
           stopWhen: stepCountIs(GENIE_MAX_STEPS),
           temperature: GENIE_TEMPERATURE,
           maxRetries: 6,

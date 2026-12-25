@@ -146,3 +146,16 @@ describe("lenient tool arguments", () => {
     expect(dropNullArguments("not json")).toBe("not json");
   });
 });
+
+describe("cancel_order", () => {
+  it("cancels the most recent order when no order_id is given ('cancel my order')", async () => {
+    const client = await connect(await evalToken({ diet: "veg", allergens: [], city: "Bengaluru", budget: 500 }));
+    await call(client, "add_to_cart", { dish_id: "D0005" });
+    const preview = await call(client, "preview_order");
+    const placed = await call(client, "place_order", { confirmation_id: preview.structuredContent!.confirmation_id as string });
+    const cancelled = await call(client, "cancel_order");
+    expect(cancelled.isError).toBeFalsy();
+    expect(cancelled.structuredContent!.order_id).toBe(placed.structuredContent!.order_id);
+    expect(cancelled.structuredContent!.status).toBe("CANCELLED");
+  });
+});

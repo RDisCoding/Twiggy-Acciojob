@@ -63,7 +63,7 @@ const SPECS: Record<string, ToolSpec> = {
     params: { confirmation_id: null },
   },
   track_order: { description: "Status of an order; the latest one if order_id is omitted.", params: { order_id: null } },
-  cancel_order: { description: "Cancel an order while it is PLACED or ACCEPTED.", params: { order_id: null, reason: null } },
+  cancel_order: { description: "Cancel an order while it is PLACED or ACCEPTED. Defaults to the latest order.", params: { order_id: null, reason: null } },
 };
 
 /** Tools Genie does not get: the system prompt already has the profile and usual orders. */

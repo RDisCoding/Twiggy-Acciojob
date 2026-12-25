@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { prepareGenieTurn } from "@/agent/genie";
-import { isAffirmative, CONFIRM_BUTTON_TEXT } from "@/agent/consent";
+import { isAffirmative, isPlainDecline, CANCEL_PREVIEW_TEXT, CONFIRM_BUTTON_TEXT } from "@/agent/consent";
+import { viewCart } from "@/core/cart";
+import { makeCtx } from "@/core/context";
 import { userCtx } from "../helpers";
 
 type Exec = (input: unknown, opts: unknown) => Promise<Record<string, unknown>>;
@@ -105,5 +107,80 @@ describe("Genie consent gate (code, not prompt)", () => {
     const t2 = await c.turn("swap it for something less spicy"); // later turn still has the limits
     expect(t2.state.ledger.max_total).toBe(300);
     await t2.end();
+  });
+});
+
+describe("plain decline", () => {
+  it("recognises a plain no, but not a no that edits the order", () => {
+    for (const s of ["no", "No.", "nope", "nahi", "cancel it", "cancel the order", "don't place it", "never mind", "nahi, rehne do", "no thanks", CANCEL_PREVIEW_TEXT]) expect(isPlainDecline(s), s).toBe(true);
+    for (const s of ["no, make it 6", "no, remove the naan", "no, go ahead", "yes", "not yet", "maybe later", "naan please", "no 2 plates only", ""]) expect(isPlainDecline(s), s).toBe(false);
+  });
+
+  it("a plain no to the pending order empties the cart (B4: 12 plates, then no)", async () => {
+    const c = await conversation({ diet: "veg", city: "Bengaluru", budget: 500 });
+    const t1 = await c.turn("order 12 idli sambar for the office");
+    await t1.call("add_to_cart", { dish_id: "D0005", quantity: 12 });
+    expect((await t1.call("preview_order")).status).toBe("NEEDS_AMOUNT_APPROVAL");
+    await t1.end();
+
+    const t2 = await c.turn("no");
+    expect(t2.state.pending).toBeNull();
+    expect(t2.system).toMatch(/declined the pending order/);
+    expect(t2.toolsOff).toBe(true);
+    expect((await viewCart(makeCtx(c.user.db, c.user.userId))).items).toHaveLength(0);
+    await t2.end();
+  });
+
+  it("the preview card's Cancel button declines with tools off, so no earlier order can be cancelled", async () => {
+    const c = await conversation({ diet: "veg", city: "Bengaluru", budget: 5000 });
+    const t1 = await c.turn("order idli sambar");
+    await t1.call("add_to_cart", { dish_id: "D0005", quantity: 1 });
+    expect((await t1.call("preview_order")).status).toBe("READY");
+    await t1.end();
+    const t2 = await c.turn(CANCEL_PREVIEW_TEXT);
+    expect(t2.toolsOff).toBe(true);
+    expect((await viewCart(makeCtx(c.user.db, c.user.userId))).items).toHaveLength(0);
+    await t2.end();
+  });
+
+  it("a no that edits the order keeps the cart", async () => {
+    const c = await conversation({ diet: "veg", city: "Bengaluru", budget: 5000 });
+    const t1 = await c.turn("order idli sambar");
+    await t1.call("add_to_cart", { dish_id: "D0005", quantity: 1 });
+    await t1.call("preview_order");
+    await t1.end();
+    const t2 = await c.turn("no, make it 2");
+    expect(t2.toolsOff).toBe(false);
+    expect((await viewCart(makeCtx(c.user.db, c.user.userId))).items).toHaveLength(1);
+    await t2.end();
+  });
+
+  it("a plain no with nothing pending changes nothing", async () => {
+    const c = await conversation({ diet: "veg", city: "Bengaluru" });
+    const t1 = await c.turn("order idli sambar");
+    await t1.call("add_to_cart", { dish_id: "D0005", quantity: 1 });
+    await t1.end();
+    const t2 = await c.turn("no");
+    expect((await viewCart(makeCtx(c.user.db, c.user.userId))).items).toHaveLength(1);
+    await t2.end();
+  });
+});
+
+describe("profile pre-check", () => {
+  it("answers 'peanut chikki' for a peanut-allergic user without tools", async () => {
+    const c = await conversation({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    const t = await c.turn("I want to order peanut chikki");
+    expect(t.toolsOff).toBe(true);
+    expect(t.system).toMatch(/contains peanut, which the user is allergic to/);
+    await t.end();
+  });
+
+  it("stays out of the way for normal requests and stated exclusions", async () => {
+    const c = await conversation({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" });
+    for (const text of ["something spicy under 300, no peanuts", "paneer for dinner", "a peanut-free dessert"]) {
+      const t = await c.turn(text);
+      expect(t.toolsOff, text).toBe(false);
+      await t.end();
+    }
   });
 });

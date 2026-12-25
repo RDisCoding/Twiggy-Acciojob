@@ -9,8 +9,9 @@ import { getProfile } from "@/core/profile";
 import { viewCart } from "@/core/cart";
 import { listOrders, usualOrders } from "@/core/orders/orders";
 import { connectGenieMcp, type McpCallResult } from "./mcp-bridge";
-import { isAffirmative } from "./consent";
+import { isAffirmative, isPlainDecline } from "./consent";
 import { checkLimitChange } from "./limits";
+import { profileConflict } from "./precheck";
 import { updateLedgerFromText, type Ledger } from "./constraints";
 import { buildSystemPrompt } from "./prompt";
 import { compactForModel, genieToolDefinition, withoutNulls } from "./genie-tools";
@@ -69,6 +70,21 @@ export async function prepareGenieTurn(opts: {
   const turn = opts.userTurn;
 
   const mcp = await connectGenieMcp(ctx);
+  const notes: string[] = [];
+
+  // A plain "no" to the order Genie was waiting on empties the cart, so the declined order can't
+  // leak into the next request (code, not prompt). Tools are off for that reply: "no, cancel it"
+  // must not reach cancel_order, which would cancel an earlier order the user still wants.
+  let declined = false;
+  if (state.pending && isPlainDecline(opts.lastUserText)) {
+    const r = await mcp.call("clear_cart", {});
+    if (r.ok) {
+      notes.push(`The user declined the pending order (₹${state.pending.total}), so the cart has been emptied and nothing was ordered. Tools are off for this reply. Confirm that in one short line and ask what they'd like instead.`);
+      state.pending = null;
+      declined = true;
+    }
+  }
+
   const [profile, cart, usuals, recent] = await Promise.all([
     getProfile(opts.db, opts.userId),
     viewCart(ctx),
@@ -76,7 +92,18 @@ export async function prepareGenieTurn(opts: {
     listOrders(ctx, 1),
   ]);
   const lastOrder = recent[0] ? { order_id: recent[0].order_id, status: recent[0].status, restaurant_name: recent[0].restaurant_name } : null;
-  const system = buildSystemPrompt({ profile, cart, ledger: state.ledger, pending: state.pending, usuals, lastOrder, now: ctx.now() });
+  // A request that clashes with the profile ("peanut chikki" with a peanut allergy) is answered
+  // straight away, with tools switched off for this reply: no pointless search.
+  const conflict = profileConflict(opts.lastUserText, {
+    diet: strictestDiet(profile.diet, state.ledger.diet),
+    allergens: [...new Set([...profile.allergens, ...(state.ledger.exclude_allergens ?? [])])],
+  });
+  if (conflict && !declined) {
+    notes.push(
+      `The user's message asks for something that ${conflict.summary}. Tools are off for this reply. Say plainly, in one or two lines, that it isn't safe for them and why, then offer to find something similar that is safe. Don't name specific dishes or prices.`,
+    );
+  }
+  const system = buildSystemPrompt({ profile, cart, ledger: state.ledger, pending: state.pending, usuals, lastOrder, now: ctx.now(), notes });
 
   const out = (r: McpCallResult) => (r.ok ? r.data : { error: r.error });
 
@@ -184,6 +211,8 @@ export async function prepareGenieTurn(opts: {
     ctx,
     system,
     tools,
+    /** True when this reply must not call tools (see profileConflict). */
+    toolsOff: declined || !!conflict,
     state,
     exists: conv.exists,
     async save(messages: unknown[], title: string) {

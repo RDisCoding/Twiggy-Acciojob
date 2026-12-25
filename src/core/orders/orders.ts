@@ -224,7 +224,8 @@ export async function trackOrder(ctx: Ctx, input: { order_id?: string } = {}) {
   return { ...orderOut(row, await eventsOf(ctx.db, row.id), now), restaurant_name: catalog.restaurants.get(row.restaurantId)?.name ?? row.restaurantId };
 }
 
-export async function cancelOrder(ctx: Ctx, input: { order_id: string; reason?: string }) {
+/** Cancels an order; without an order_id, the user's most recent one. */
+export async function cancelOrder(ctx: Ctx, input: { order_id?: string; reason?: string }) {
   const now = ctx.now();
   const row = await ctx.db.transaction(async (tx) => {
     const txCtx = { ...ctx, db: tx };

@@ -43,6 +43,7 @@ export async function POST(req: Request) {
       // tools: lets earlier turns' results use the same compact model view as this turn's.
       messages: dropOldToolResults(convertToModelMessages(recent, { tools: t.tools })),
       tools: t.tools,
+      ...(t.toolsOff ? { activeTools: [] } : {}),
       stopWhen: stepCountIs(GENIE_MAX_STEPS),
       temperature: GENIE_TEMPERATURE,
       onFinish: () => t.close(),

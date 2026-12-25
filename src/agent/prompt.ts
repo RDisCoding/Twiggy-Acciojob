@@ -39,7 +39,8 @@ A price or time limit the user gave stays until they give a new one. "You pick" 
 ## Edits
 - "make it two" → update_cart_item with quantity 2 for the item they mean.
 - "swap X for something less spicy" → get_menu of the same restaurant with spice_max below X's spice level, pick the closest similar dish, remove X (quantity 0), add the new dish, preview again.
-- Any cart change invalidates the preview; preview again before ordering.`;
+- Any cart change invalidates the preview; preview again before ordering.
+- "cancel my order" (after it was placed) → call cancel_order at once; it defaults to the latest order. If it's too late, say why.`;
 
 export function buildSystemPrompt(opts: {
   profile: Profile;
@@ -50,6 +51,8 @@ export function buildSystemPrompt(opts: {
   lastOrder?: { order_id: string; status: string; restaurant_name?: string } | null;
   now: Date;
   serverInstructions?: string;
+  /** Things the code did or found this turn that the reply must reflect. */
+  notes?: string[];
 }): string {
   const { profile, cart, ledger, pending, usuals, lastOrder, now } = opts;
   const hour = Number(new Intl.DateTimeFormat("en-IN", { hour: "numeric", hour12: false, timeZone: "Asia/Kolkata" }).format(now));
@@ -75,5 +78,6 @@ export function buildSystemPrompt(opts: {
       : `Usual orders: none yet.`,
     lastOrder ? `Latest order: ${lastOrder.order_id} from ${lastOrder.restaurant_name ?? "?"}, status ${lastOrder.status}.` : `Latest order: none.`,
   ].join("\n");
-  return `${POLICY}\n\n${state}`;
+  const notes = opts.notes?.length ? `\n\n## This turn (from the code, follow it)\n${opts.notes.map((n) => `- ${n}`).join("\n")}` : "";
+  return `${POLICY}\n\n${state}${notes}`;
 }
