@@ -368,11 +368,11 @@ export function Genie({
   }
 
   async function newChat() {
-    // Every new chat starts with an empty cart, so nothing from an earlier chat leaks into the next order.
+    // The server saves the new, empty chat (so /chat keeps opening it) and empties the cart.
     setLeaving(true);
     stopSpeaking();
-    await fetch("/api/cart", { method: "DELETE" }).catch(() => {});
-    window.location.href = "/chat?new=1";
+    const ok = await fetch("/api/conversations", { method: "POST" }).then((r) => r.ok, () => false);
+    window.location.href = ok ? "/chat" : "/chat?new=1";
   }
 
   const ledger = lastMeta?.constraints ?? {};

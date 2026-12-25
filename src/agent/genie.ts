@@ -37,7 +37,12 @@ export async function saveConversation(db: Db, userId: string, id: string, messa
   await db
     .insert(conversations)
     .values({ id, userId, messages, state, title: title.slice(0, 80) || "New chat" })
-    .onConflictDoUpdate({ target: conversations.id, set: { messages, state, updatedAt: new Date() }, where: eq(conversations.userId, userId) });
+    .onConflictDoUpdate({
+      target: conversations.id,
+      // The title is set here too: chats started with "New chat" are saved empty, titled "New chat", before their first message.
+      set: { messages, state, title: title.slice(0, 80) || "New chat", updatedAt: new Date() },
+      where: eq(conversations.userId, userId),
+    });
 }
 
 function gateError(message: string) {

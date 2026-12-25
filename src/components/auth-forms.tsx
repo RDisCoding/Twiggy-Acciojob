@@ -53,6 +53,8 @@ export function LoginForm() {
         setError("");
         try {
           await post("/api/auth/login", { email: f.get("email"), password: f.get("password") });
+          // Each log-in starts a fresh chat. Non-fatal: without it /chat just reopens the last chat.
+          await post("/api/conversations", {}).catch(() => {});
           router.push("/chat");
         } catch (err) {
           setError((err as Error).message);
