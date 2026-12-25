@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, ne } from "drizzle-orm";
 import type { Ctx } from "../context";
 import { CONFIRMATION_TTL_MS, HIGH_VALUE_LIMIT } from "../context";
 import type { Db } from "../db/client";
@@ -6,7 +6,7 @@ import { cartItems, carts, orderConfirmations, orderEvents, orders } from "../db
 import { DomainError } from "../errors";
 import { randomId, sha256 } from "../ids";
 import { getCatalog, type Catalog } from "../catalog/catalog";
-import { assertOrderable, buildCartView, loadCart, loadItems, type CartView } from "../cart";
+import { assertOrderable, buildCartView, farAway, loadCart, loadItems, type CartView } from "../cart";
 import { deliveryAddress, getProfile, type Profile } from "../profile";
 import { buildSchedule, CANCELLABLE, syncOrderStatus, type Schedule } from "./simulator";
 
@@ -63,6 +63,39 @@ function summaryOf(view: CartView, profile: Profile) {
   };
 }
 
+/** How far back preview_order looks for an identical order. */
+const REPEAT_WINDOW_MS = 30 * 60_000;
+
+/**
+ * Things the user should hear before saying yes. They never block the order (docs/DECISIONS.md
+ * D5, D12): a restaurant in another city (with how far away it is and how long delivery would
+ * take), and the same order placed in the last 30 minutes (an accidental double order).
+ */
+async function previewWarnings(ctx: Ctx, view: CartView, profile: Profile): Promise<string[]> {
+  const warnings: string[] = [];
+  const r = view.restaurant!;
+  if (r.city !== profile.city) {
+    const far = view.eta ? `: ${farAway(view.eta)}` : "";
+    warnings.push(`${r.name} is in ${r.city}, not in the delivery city ${profile.city}${far}.`);
+  }
+  const key = (items: { dish_id: string; quantity: number }[]) => items.map((i) => `${i.dish_id}x${i.quantity}`).sort().join(",");
+  const recent = await ctx.db
+    .select({ id: orders.id, restaurantId: orders.restaurantId, items: orders.items, placedAt: orders.placedAt })
+    .from(orders)
+    .where(and(eq(orders.userId, ctx.userId), ne(orders.status, "CANCELLED"), gt(orders.placedAt, new Date(ctx.now().getTime() - REPEAT_WINDOW_MS))))
+    .orderBy(desc(orders.placedAt));
+  const same = recent.find((o) => o.restaurantId === r.restaurant_id && key(o.items as Snapshot["items"]) === key(view.items));
+  if (same) {
+    const mins = Math.max(1, Math.round((ctx.now().getTime() - same.placedAt.getTime()) / 60_000));
+    warnings.push(`The same order was placed ${mins} minute${mins === 1 ? "" : "s"} ago (${same.id}).`);
+  }
+  return warnings;
+}
+
+/** Prefixes the assistant's instructions with the warnings it must pass on. */
+const withWarnings = (warnings: string[], message: string) =>
+  warnings.length ? `Before asking for confirmation, tell the user: ${warnings.join(" ")} ${message}` : message;
+
 export type PreviewInput = { approved_total?: number };
 
 /**
@@ -76,6 +109,8 @@ export async function previewOrder(ctx: Ctx, input: PreviewInput = {}) {
   const view = buildCartView(catalog, profile, cart, await loadItems(ctx.db, cart.id));
   revalidate(catalog, view, profile);
   const summary = summaryOf(view, profile);
+  const warnings = await previewWarnings(ctx, view, profile);
+  const notes = warnings.length ? { warnings } : {};
 
   const reasons = amountReasons(view.total, profile);
   const approved = input.approved_total !== undefined && input.approved_total >= view.total;
@@ -88,9 +123,12 @@ export async function previewOrder(ctx: Ctx, input: PreviewInput = {}) {
       status: "NEEDS_AMOUNT_APPROVAL" as const,
       reasons,
       summary,
-      message_for_assistant:
+      ...notes,
+      message_for_assistant: withWarnings(
+        warnings,
         `The total is ₹${view.total}, ${why}. Show the summary and ask the user to explicitly approve paying ₹${view.total}. ` +
-        `Only if they approve, call preview_order again with approved_total=${view.total}. Do not approve on the user's behalf.`,
+          `Only if they approve, call preview_order again with approved_total=${view.total}. Do not approve on the user's behalf.`,
+      ),
     };
   }
 
@@ -106,9 +144,12 @@ export async function previewOrder(ctx: Ctx, input: PreviewInput = {}) {
     confirmation_id: id,
     expires_at: expiresAt.toISOString(),
     summary,
-    message_for_assistant:
+    ...notes,
+    message_for_assistant: withWarnings(
+      warnings,
       "Show this order summary to the user and ask them to confirm. Call place_order with this confirmation_id only after the user explicitly says yes. " +
-      "If the cart changes, this id stops working and you must call preview_order again.",
+        "If the cart changes, this id stops working and you must call preview_order again.",
+    ),
   };
 }
 

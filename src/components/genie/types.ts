@@ -48,9 +48,10 @@ export type OrderSummary = {
   profile_budget: number;
 };
 
-export type Preview =
+export type Preview = (
   | { status: "READY"; confirmation_id: string; expires_at: string; summary: OrderSummary }
-  | { status: "NEEDS_AMOUNT_APPROVAL"; reasons: string[]; summary: OrderSummary };
+  | { status: "NEEDS_AMOUNT_APPROVAL"; reasons: string[]; summary: OrderSummary }
+) & { warnings?: string[] };
 
 export type OrderStatus = "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
 

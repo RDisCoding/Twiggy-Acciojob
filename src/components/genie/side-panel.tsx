@@ -27,13 +27,23 @@ function Note({ children }: { children: React.ReactNode }) {
   return <p className="animate-rise mt-3 rounded-xl bg-warn-soft px-3 py-2 text-xs leading-relaxed text-warn">{children}</p>;
 }
 
+/**
+ * The server's cart warnings are written for the assistant ("the user's budget…"). The panel words
+ * these cases itself; the rest (a dish that no longer fits the profile) read fine as they are.
+ */
+const OWN_WORDING = [/^Total ₹/, /is closed right now/, /outside the user's delivery city/];
+
+const hours = (m: number) => (m >= 120 ? `about ${Math.round(m / 60)} hours` : `about ${m} minutes`);
+
 export function CartPanel({
   cart,
+  userCity,
   onChange,
   onCheckout,
   busy,
 }: {
   cart: CartView | null;
+  userCity: string;
   onChange: (c: CartView) => void;
   onCheckout: () => void;
   busy: boolean;
@@ -125,7 +135,13 @@ export function CartPanel({
       )}
       {cart.budget.over_budget && <Note>Above your budget of {rupees(cart.budget.profile_budget)}. Genie will ask you to approve the amount.</Note>}
       {cart.budget.above_high_value_limit && <Note>Above {rupees(cart.budget.high_value_limit)}: you&rsquo;ll be asked to approve the amount again.</Note>}
-      {cart.warnings.map((w) => <Note key={w}>{w}</Note>)}
+      {cart.restaurant && cart.restaurant.city !== userCity && (
+        <Note>
+          {cart.restaurant.name} is in {cart.restaurant.city}, not {userCity}
+          {cart.eta ? `: ${Math.round(cart.eta.distance_km).toLocaleString("en-IN")} km away, so delivery would take ${hours(cart.eta.eta_minutes)}` : ""}.
+        </Note>
+      )}
+      {cart.warnings.filter((w) => !OWN_WORDING.some((re) => re.test(w))).map((w) => <Note key={w}>{w}</Note>)}
       {error && <p className="mt-2 text-xs text-danger">{error}</p>}
       <button className="btn btn-primary mt-4 w-full py-3" disabled={busy || working} onClick={onCheckout}>
         Review order with Genie

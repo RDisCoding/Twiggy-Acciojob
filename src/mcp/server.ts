@@ -194,7 +194,8 @@ export function buildMcpServer(ctx: Ctx, opts: { source?: Source } = {}) {
       title: "Preview the order and get a confirmation id",
       description:
         "Checks the cart and returns an order summary. status=READY returns a confirmation_id (valid 10 minutes, single use, tied to this exact cart): show the summary and ask the user to confirm. " +
-        "status=NEEDS_AMOUNT_APPROVAL (total above the user's budget or above ₹2,000) returns no id: ask the user to approve the amount, then call again with approved_total.",
+        "status=NEEDS_AMOUNT_APPROVAL (total above the user's budget or above ₹2,000) returns no id: ask the user to approve the amount, then call again with approved_total. " +
+        "warnings (restaurant in another city, the same order placed in the last 30 minutes) must be told to the user before they confirm.",
       inputSchema: {
         approved_total: z.number().optional().describe("Only after the user explicitly approved paying this amount (in rupees) in response to NEEDS_AMOUNT_APPROVAL."),
       },
@@ -204,6 +205,7 @@ export function buildMcpServer(ctx: Ctx, opts: { source?: Source } = {}) {
         expires_at: z.string().optional(),
         reasons: z.array(z.enum(["OVER_PROFILE_BUDGET", "ABOVE_2000"])).optional(),
         summary: OrderSummary,
+        warnings: z.array(z.string()).optional(),
         message_for_assistant: z.string(),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },

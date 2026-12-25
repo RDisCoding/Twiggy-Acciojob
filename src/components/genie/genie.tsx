@@ -400,6 +400,7 @@ export function Genie({
       {trackId && <OrderTracker key={trackId} orderId={trackId} />}
       <CartPanel
         cart={cart}
+        userCity={profile.city}
         busy={busy}
         onChange={(c) => {
           setCart(c);

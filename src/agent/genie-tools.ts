@@ -216,6 +216,7 @@ const COMPACT: Record<string, (o: any) => unknown> = {
       total: s.total,
       eta_minutes: s.eta_minutes,
       deliver_to: s.deliver_to,
+      ...(o.warnings?.length ? { warnings: o.warnings } : {}),
       message_for_assistant: o.message_for_assistant,
     };
   },

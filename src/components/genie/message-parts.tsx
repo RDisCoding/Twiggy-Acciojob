@@ -285,6 +285,16 @@ export function PreviewCard({
         <div className="mt-3">
           <SummaryLines s={s} />
         </div>
+        {preview.warnings?.length ? (
+          <div className="mt-3 space-y-1 rounded-xl border border-warn/30 bg-warn-soft px-3 py-2.5 text-xs leading-relaxed text-warn" role="alert">
+            {preview.warnings.map((w) => (
+              <p key={w} className="flex gap-2">
+                <span className="mt-[3px] h-1.5 w-1.5 shrink-0 rounded-full bg-warn" aria-hidden />
+                <span>{w}</span>
+              </p>
+            ))}
+          </div>
+        ) : null}
         {needsApproval && (
           <p className="mt-3 rounded-xl bg-warn-soft px-3 py-2 text-xs leading-relaxed text-warn">
             {reasons.includes("ABOVE_2000") && `Orders above ₹2,000 need you to approve the amount. `}

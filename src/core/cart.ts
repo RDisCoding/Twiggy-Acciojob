@@ -62,6 +62,13 @@ export async function loadItems(db: Db, cartId: string): Promise<ItemRow[]> {
     .orderBy(cartItems.addedAt, cartItems.dishId);
 }
 
+/** "1,733 km away; delivery would take about 87 hours": how far an out-of-city restaurant is. */
+export function farAway(eta: { distance_km: number; eta_minutes: number }): string {
+  const m = eta.eta_minutes;
+  const time = m >= 120 ? `about ${Math.round(m / 60).toLocaleString("en-IN")} hours` : `about ${m} minutes`;
+  return `${Math.round(eta.distance_km).toLocaleString("en-IN")} km away; delivery would take ${time}`;
+}
+
 export function buildCartView(catalog: Catalog, profile: Profile, cart: CartRow, items: ItemRow[]): CartView {
   const lines: CartLine[] = [];
   const warnings: string[] = [];
@@ -82,7 +89,10 @@ export function buildCartView(catalog: Catalog, profile: Profile, cart: CartRow,
   const maxPrep = Math.max(0, ...lines.map((l) => l.prep_minutes));
   const eta = restaurant && lines.length ? computeEta(maxPrep, profile, restaurant) : null;
   if (restaurant && !restaurant.isOpen) warnings.push(`${restaurant.name} is closed right now; this cart cannot be ordered.`);
-  if (restaurant && restaurant.city !== profile.city) warnings.push(`${restaurant.name} is in ${restaurant.city}, outside the user's delivery city ${profile.city}.`);
+  if (restaurant && restaurant.city !== profile.city) {
+    const far = eta ? ` (${farAway(eta)})` : "";
+    warnings.push(`${restaurant.name} is in ${restaurant.city}, outside the user's delivery city ${profile.city}${far}. Tell the user before they order.`);
+  }
   const overBudget = total > profile.budget;
   const highValue = total > HIGH_VALUE_LIMIT;
   if (overBudget || highValue) {
