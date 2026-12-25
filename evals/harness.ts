@@ -15,6 +15,7 @@ import { makeCtx } from "@/core/context";
 import { deliveryAddress, getProfile } from "@/core/profile";
 import { readDataset } from "@/core/db/seed";
 import { prepareGenieTurn } from "@/agent/genie";
+import { dropOldToolResults } from "@/agent/genie-tools";
 import { connectGenieMcp } from "@/agent/mcp-bridge";
 import { GENIE_MAX_STEPS, GENIE_TEMPERATURE } from "@/agent/settings";
 
@@ -98,7 +99,7 @@ async function genieSession(db: Db, userId: string, model: LanguageModel): Promi
         const r = await generateText({
           model,
           system: t.system,
-          messages: history,
+          messages: dropOldToolResults(history),
           tools: t.tools,
           stopWhen: stepCountIs(GENIE_MAX_STEPS),
           temperature: GENIE_TEMPERATURE,

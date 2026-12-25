@@ -12,6 +12,7 @@ import { connectGenieMcp, type McpCallResult } from "./mcp-bridge";
 import { isAffirmative } from "./consent";
 import { updateLedgerFromText, type Ledger } from "./constraints";
 import { buildSystemPrompt } from "./prompt";
+import { compactForModel, genieToolDefinition, withoutNulls } from "./genie-tools";
 
 export type PendingPreview = {
   status: "READY" | "NEEDS_AMOUNT_APPROVAL";
@@ -77,7 +78,7 @@ export async function prepareGenieTurn(opts: {
   const out = (r: McpCallResult) => (r.ok ? r.data : { error: r.error });
 
   async function callWrapped(name: string, rawArgs: Record<string, unknown>) {
-    const args = { ...rawArgs };
+    const args = withoutNulls({ ...rawArgs });
     const L = state.ledger;
     switch (name) {
       case "search_restaurants": {
@@ -146,15 +147,18 @@ export async function prepareGenieTurn(opts: {
 
   const tools: ToolSet = {};
   for (const t of mcp.tools) {
+    const def = genieToolDefinition(t.name, t.description, t.inputSchema);
+    if (!def) continue;
     tools[t.name] = dynamicTool({
-      description: t.description,
-      inputSchema: jsonSchema(t.inputSchema as Parameters<typeof jsonSchema>[0]),
+      description: def.description,
+      inputSchema: jsonSchema(def.inputSchema as Parameters<typeof jsonSchema>[0]),
       execute: async (input) => callWrapped(t.name, (input ?? {}) as Record<string, unknown>),
+      toModelOutput: (output) => ({ type: "json", value: compactForModel(t.name, output) }),
     });
   }
   tools.set_order_limits = tool({
     description:
-      "Update the budget or delivery-time limit the user stated in this chat, when the user changes it (e.g. 'ok, up to ₹500 is fine'). Pass null to remove a limit. Allergen and diet rules cannot be changed here.",
+      "Change the budget or delivery-time limit the user stated in this chat when they change it (e.g. 'ok, up to ₹500 is fine'). null removes a limit. Cannot change diet or allergens.",
     inputSchema: z.object({
       max_total: z.number().nullable().optional(),
       max_eta_minutes: z.number().nullable().optional(),

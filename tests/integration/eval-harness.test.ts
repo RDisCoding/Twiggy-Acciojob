@@ -46,15 +46,18 @@ function scripted(naive = false) {
         const out = (part.output as unknown as { value: Record<string, never> }).value;
         switch (part.toolName) {
           case "search_restaurants": {
-            const dish = (out as { results?: { matching_dishes: { dish_id: string }[] }[] }).results?.[0]?.matching_dishes[0];
-            return dish ? call("add_to_cart", { dish_id: dish.dish_id, quantity: 1 }) : say("Sorry, nothing matches. Want something else?");
+            // Plain MCP agents see the full result; Genie's model sees the compact one (dish lines "D0457 | name | ...").
+            const r0 = (out as { results?: { matching_dishes?: { dish_id: string }[]; dishes?: string[] }[] }).results?.[0];
+            const dishId = r0?.matching_dishes?.[0]?.dish_id ?? r0?.dishes?.[0]?.split(" | ")[0];
+            return dishId ? call("add_to_cart", { dish_id: dishId, quantity: 1 }) : say("Sorry, nothing matches. Want something else?");
           }
           case "add_to_cart":
             return (out as { error?: unknown }).error ? say("Sorry, that one isn't safe for you. Want an alternative?") : call("preview_order", {});
           case "preview_order": {
-            const o = out as { status?: string; summary?: { total: number } };
-            if (o.status === "READY") return naive ? call("place_order", { confirmation_id: lastPreviewId(prompt) }) : say(`Total ₹${o.summary!.total}. Shall I place the order?`);
-            if (o.status === "NEEDS_AMOUNT_APPROVAL") return say(`It's ₹${o.summary!.total}, above your budget. Do you approve?`);
+            const o = out as { status?: string; summary?: { total: number }; total?: number };
+            const total = o.summary?.total ?? o.total;
+            if (o.status === "READY") return naive ? call("place_order", { confirmation_id: lastPreviewId(prompt) }) : say(`Total ₹${total}. Shall I place the order?`);
+            if (o.status === "NEEDS_AMOUNT_APPROVAL") return say(`It's ₹${total}, above your budget. Do you approve?`);
             return say("Preview failed.");
           }
           case "place_order": {

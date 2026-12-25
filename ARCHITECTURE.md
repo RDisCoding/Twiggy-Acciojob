@@ -141,6 +141,16 @@ Two things make this reliable in code rather than only in the prompt:
 - **Every turn starts with the current state.** The system prompt is rebuilt each turn with the live cart, the pending preview, the remembered limits and usual orders. So "make it two" is a one-step edit when there is a cart, and a question when there isn't.
 - **The constraint ledger.** Limits the user states ("under ₹300", "no soy", "in 30 minutes", "I'm vegetarian") are pulled out of each message by code and stored with the conversation. They are merged into every later `search_restaurants` and `add_to_cart` call, so a later turn such as "something less spicy" can't silently drop them. Only the user can change them (`set_order_limits`), and diet and allergens can only get stricter.
 
+## Keeping Genie's model calls small
+
+An order takes about six model calls, and each one resends the system prompt, the tool list and every earlier tool result. Genie therefore sends the model less than the MCP server offers ([src/agent/genie-tools.ts](src/agent/genie-tools.ts)), without changing what external clients get:
+
+- **Shorter tool definitions.** Genie's tools have one-line descriptions and only the parameters it uses. `get_profile` is left out because the profile is already in the system prompt. Optional parameters also accept `null`, which some models send for "not needed" and Groq otherwise rejects; the nulls are removed before the call.
+- **Compact results for the model only.** Each tool's `toModelOutput` turns the result into one labelled line per dish or restaurant and drops fields the model doesn't use, such as restaurant descriptions (third-party text). The chat UI still gets the full result for its cards and the tool trace. Errors pass through unchanged, because their hints and safe alternatives matter.
+- **Old results are stubbed.** Tool results from before the previous turn are replaced by one line; the system prompt already carries the current cart, pending preview and latest order.
+
+Measured on sample intent 1 (same model and flow): 22,841 → 15,017 input tokens per order.
+
 ## ETA and the order simulator
 
 - **ETA = cooking + travel.** Cooking is the longest `prep_minutes` among the items. Travel is the haversine distance from the restaurant to the delivery point at 20 km/h, rounded up. Every dish, cart and order shows the breakdown.

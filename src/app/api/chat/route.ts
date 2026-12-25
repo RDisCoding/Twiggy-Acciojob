@@ -1,5 +1,6 @@
 import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
 import { prepareGenieTurn } from "@/agent/genie";
+import { dropOldToolResults } from "@/agent/genie-tools";
 import { getModel } from "@/agent/model";
 import { GENIE_MAX_STEPS, GENIE_TEMPERATURE } from "@/agent/settings";
 import { authenticate, clientIp, errorResponse, rateLimit } from "@/lib/http";
@@ -35,7 +36,8 @@ export async function POST(req: Request) {
     const result = streamText({
       model,
       system: t.system,
-      messages: convertToModelMessages(recent),
+      // tools: lets earlier turns' results use the same compact model view as this turn's.
+      messages: dropOldToolResults(convertToModelMessages(recent, { tools: t.tools })),
       tools: t.tools,
       stopWhen: stepCountIs(GENIE_MAX_STEPS),
       temperature: GENIE_TEMPERATURE,

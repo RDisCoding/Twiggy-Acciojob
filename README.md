@@ -150,7 +150,7 @@ npm run dev            # http://localhost:3000, click "Try the demo"
 
 | Command | |
 |---|---|
-| `npm test` | 56 unit + integration tests (in-memory Postgres, mock LLM, no keys needed) |
+| `npm test` | 68 unit + integration tests (in-memory Postgres, mock LLM, no keys needed) |
 | `npm run typecheck`, `npm run lint` | |
 | `npm run eval` | Evals (need an LLM key) |
 | `npm run db:setup` | Create tables and load the dataset into the Postgres in `DATABASE_URL` (e.g. Neon) |
