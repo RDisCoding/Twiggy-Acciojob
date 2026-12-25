@@ -58,18 +58,26 @@ function istHour(): number {
   return Number(new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", hourCycle: "h23" }).format(new Date()));
 }
 
-function timeSuggestion(): { emoji: string; text: string } {
+function greeting(name: string): { hello: string; name: string } {
   const h = istHour();
-  if (h >= 6 && h < 11) return { emoji: "☕", text: "Something light for breakfast under ₹200" };
-  if (h >= 11 && h < 16) return { emoji: "🍛", text: "A filling lunch under ₹350 that arrives in 40 minutes" };
-  if (h >= 16 && h < 19) return { emoji: "🥟", text: "A quick evening snack under ₹200" };
-  if (h >= 19 && h < 23) return { emoji: "🍲", text: "Something spicy for dinner under ₹300, in 30 minutes" };
-  return { emoji: "🌙", text: "Late-night comfort food, fastest delivery" };
+  if (h >= 5 && h < 12) return { hello: "Good morning,", name: `${name}.` };
+  if (h >= 12 && h < 17) return { hello: "Good afternoon,", name: `${name}.` };
+  if (h >= 17 && h < 23) return { hello: "Good evening,", name: `${name}.` };
+  return { hello: "Up late,", name: `${name}?` };
 }
 
-type Weather = { label: string; emoji: string; suggestion: string } | null;
+function timeSuggestion(): string {
+  const h = istHour();
+  if (h >= 6 && h < 11) return "Something light for breakfast under ₹200";
+  if (h >= 11 && h < 16) return "A filling lunch under ₹350 that arrives in 40 minutes";
+  if (h >= 16 && h < 19) return "A quick evening snack under ₹200";
+  if (h >= 19 && h < 23) return "Something spicy for dinner under ₹300, in 30 minutes";
+  return "Late-night comfort food, fastest delivery";
+}
 
-function useWeather(lat: number, lng: number, city: string): Weather {
+type Weather = { label: string; suggestion: string } | null;
+
+function useWeather(lat: number, lng: number): Weather {
   const [w, setW] = useState<Weather>(null);
   useEffect(() => {
     const ctrl = new AbortController();
@@ -80,14 +88,14 @@ function useWeather(lat: number, lng: number, city: string): Weather {
         if (!c) return;
         const t = Math.round(c.temperature_2m);
         const rain = c.precipitation > 0 || (c.weather_code >= 51 && c.weather_code <= 99);
-        if (rain) setW({ label: `Raining · ${t}°C`, emoji: "☔", suggestion: "It's raining. Something hot and comforting?" });
-        else if (t >= 32) setW({ label: `${t}°C in ${city}`, emoji: "🧊", suggestion: "It's hot out. Something cool and refreshing?" });
-        else if (t <= 18) setW({ label: `${t}°C in ${city}`, emoji: "🔥", suggestion: "It's chilly. Something warm and spicy?" });
-        else setW({ label: `${t}°C in ${city}`, emoji: "", suggestion: "" });
+        if (rain) setW({ label: `Raining, ${t}°C`, suggestion: "It's raining. Something hot and comforting?" });
+        else if (t >= 32) setW({ label: `${t}°C`, suggestion: "It's hot out. Something cool and refreshing?" });
+        else if (t <= 18) setW({ label: `${t}°C`, suggestion: "It's chilly. Something warm and spicy?" });
+        else setW({ label: `${t}°C`, suggestion: "" });
       })
       .catch(() => {});
     return () => ctrl.abort();
-  }, [lat, lng, city]);
+  }, [lat, lng]);
   return w;
 }
 
@@ -117,6 +125,31 @@ function blocksOf(m: UIMessage): Block[] {
 /** "Microsoft Neerja Online (Natural) - English (India)" → "Neerja Online (Natural)". */
 const shortVoiceName = (name: string) => name.replace(/^(Microsoft|Google)\s+/, "").replace(/\s+-\s+.*$/, "");
 
+/** English / Hindi switch with a sliding thumb. */
+function LangSwitch({ lang, onChange }: { lang: Lang; onChange: (l: Lang) => void }) {
+  return (
+    <div className="relative flex rounded-full bg-surface-2 p-0.5 text-[11px] font-medium" role="radiogroup" aria-label="Voice language">
+      <span
+        className={`absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-surface shadow-soft transition-transform duration-500 ease-[var(--ease-out)] ${lang === "hi-IN" ? "translate-x-full" : ""}`}
+        aria-hidden
+      />
+      {(["en-IN", "hi-IN"] as const).map((l) => (
+        <button
+          key={l}
+          type="button"
+          role="radio"
+          aria-checked={lang === l}
+          title={l === "en-IN" ? "English (India)" : "Hindi / Hinglish"}
+          onClick={() => onChange(l)}
+          className={`relative z-10 w-9 rounded-full py-1 transition-colors duration-300 ${lang === l ? "text-foreground" : "text-muted hover:text-foreground"}`}
+        >
+          {l === "en-IN" ? "EN" : "HI"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Genie({
   chatId,
   initialMessages,
@@ -145,12 +178,16 @@ export function Genie({
   const [voiceName, setVoiceName] = useState("");
   const [editedPreview, setEditedPreview] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [following, setFollowing] = useState(true);
   const stopListening = useRef<(() => void) | null>(null);
-  const bottom = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const lastTop = useRef(0);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const prefs = useRef({ speakOn, lang, voiceName });
   prefs.current = { speakOn, lang, voiceName };
-  const weather = useWeather(profile.lat, profile.lng, profile.city);
+  const weather = useWeather(profile.lat, profile.lng);
   const firstName = profile.name.split(" ")[0];
 
   const refreshCart = useCallback(async () => {
@@ -239,9 +276,42 @@ export function Genie({
     return states;
   }, [messages, lastMeta, editedPreview]);
 
+  // Follow the conversation as it grows, unless the user has scrolled up to read.
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
-  }, [messages, status]);
+    const el = scroller.current;
+    const inner = content.current;
+    if (!el || !inner) return;
+    el.scrollTop = el.scrollHeight;
+    let first = true;
+    const ro = new ResizeObserver(() => {
+      if (!stick.current) return;
+      el.scrollTo({ top: el.scrollHeight, behavior: first ? "auto" : "smooth" });
+      first = false;
+    });
+    ro.observe(inner);
+    return () => ro.disconnect();
+  }, []);
+
+  function onScroll() {
+    const el = scroller.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    // Scrolling to the bottom only ever moves down, so moving up means the user is reading back.
+    if (el.scrollTop < lastTop.current - 2 && !nearBottom) {
+      stick.current = false;
+      setFollowing(false);
+    } else if (nearBottom) {
+      stick.current = true;
+      setFollowing(true);
+    }
+    lastTop.current = el.scrollTop;
+  }
+
+  function jumpToLatest() {
+    stick.current = true;
+    setFollowing(true);
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
+  }
 
   // Grow the message box with its content, up to a limit.
   useEffect(() => {
@@ -256,6 +326,8 @@ export function Genie({
       const t = text.trim();
       if (!t) return;
       setInput("");
+      stick.current = true;
+      setFollowing(true);
       if (busy) {
         // Never drop what the user typed: it goes out as soon as Genie finishes the current reply.
         setQueued(t);
@@ -304,29 +376,27 @@ export function Genie({
   }
 
   const ledger = lastMeta?.constraints ?? {};
-  const suggestions: { emoji: string; text: string; detail?: string }[] = [
-    { emoji: "🌶️", text: "Something spicy under ₹300 that arrives in 30 minutes" },
-    timeSuggestion(),
-    ...(weather?.suggestion ? [{ emoji: weather.emoji, text: weather.suggestion }] : []),
-    ...usuals.slice(0, 1).map((u) => ({ emoji: "🔁", text: `Reorder my usual from ${u.restaurant_name}`, detail: `${u.items} · ${rupees(u.total)}` })),
-    { emoji: "🗣️", text: "Kuch spicy chahiye, ₹250 ke andar, jaldi" },
+  const hello = greeting(firstName);
+  const suggestions: { text: string; detail?: string }[] = [
+    { text: "Something spicy under ₹300 that arrives in 30 minutes" },
+    { text: timeSuggestion() },
+    ...(weather?.suggestion ? [{ text: weather.suggestion }] : []),
+    ...usuals.slice(0, 1).map((u) => ({ text: `Reorder my usual from ${u.restaurant_name}`, detail: `${u.items} · ${rupees(u.total)}` })),
+    { text: "Kuch spicy chahiye, ₹250 ke andar, jaldi" },
   ];
   const activePreviewId = [...previewStates.entries()].find(([, s]) => s === "active")?.[0] ?? null;
   const cartCount = cart?.item_count ?? 0;
+  const lastId = messages[messages.length - 1]?.id;
 
-  const profileChips = (
-    <>
-      <span className="chip">🌱 {DIET_LABEL[profile.diet] ?? profile.diet}</span>
-      {profile.allergens.map((a) => (
-        <span key={a} className="chip border-danger/30 bg-danger-soft text-danger">🚫 no {ALLERGEN_LABEL[a] ?? a}</span>
-      ))}
-      <span className="chip">💰 {rupees(profile.budget)}</span>
-      <span className="chip"><Icon.Pin width={13} height={13} /> {profile.locality}, {profile.city}</span>
-    </>
-  );
+  const rules: [string, string][] = [
+    ["Diet", DIET_LABEL[profile.diet] ?? profile.diet],
+    ["Allergies", profile.allergens.length ? profile.allergens.map((a) => ALLERGEN_LABEL[a] ?? a).join(", ") : "none"],
+    ["Budget", rupees(profile.budget)],
+    ["Deliver to", `${profile.locality}, ${profile.city}`],
+  ];
 
   const side = (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-9">
       {trackId && <OrderTracker key={trackId} orderId={trackId} />}
       <CartPanel
         cart={cart}
@@ -337,35 +407,44 @@ export function Genie({
         }}
         onCheckout={() => sendText("I'm ready to order. Show me the order preview.")}
       />
-      <div className="card p-4 text-xs text-muted">
-        <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-          <Icon.Shield width={16} height={16} className="text-ok" /> Genie always follows your profile
+      <section>
+        <p className="eyebrow flex items-center gap-1.5">
+          <Icon.Shield width={13} height={13} /> Your rules
         </p>
-        <div className="mt-2 flex flex-wrap gap-1.5">{profileChips}</div>
-        <p className="mt-2.5 leading-relaxed">These are checked by the server on every search, cart change and order, not just by the AI.</p>
-        <Link href="/settings" className="mt-2 inline-block font-semibold text-accent hover:underline">Edit profile →</Link>
-      </div>
+        <ul className="mt-3 space-y-2 text-sm">
+          {rules.map(([k, v]) => (
+            <li key={k} className="flex items-baseline gap-2">
+              <span className="text-muted">{k}</span>
+              <span className="leader" />
+              <span className="max-w-[60%] truncate text-right" title={v}>{v}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-xs leading-relaxed text-muted">Checked by the server on every search, cart change and order, not just by the AI.</p>
+        <Link href="/settings" className="link link-under mt-3 inline-block text-xs font-medium">Edit profile</Link>
+      </section>
     </div>
   );
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="z-30 border-b border-border bg-surface/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-3 py-2.5 sm:px-4">
-          <Logo href="/chat" />
-          <div className="hidden min-w-0 flex-1 items-center gap-1.5 overflow-hidden md:flex">
-            {profileChips}
-            {weather && <span className="chip text-muted">{weather.label}</span>}
-          </div>
+      <header className="z-30 shrink-0 border-b border-border bg-background/80 backdrop-blur-xl">
+        <div className="flex items-center gap-3 px-4 py-2.5 sm:px-6">
+          <Logo href="/chat" sub="Genie" />
+          <p className="ml-6 hidden min-w-0 items-center gap-1.5 truncate text-xs text-muted md:flex">
+            <Icon.Pin width={13} height={13} className="shrink-0" />
+            {profile.locality}, {profile.city}
+            {weather && <span className="animate-fade"> · {weather.label}</span>}
+          </p>
           <nav className="ml-auto flex items-center gap-1">
-            <button className="btn btn-ghost px-3 py-2" onClick={newChat} disabled={leaving} title="Start a new chat with an empty cart">
-              <Icon.Plus width={16} height={16} />
+            <button className="btn btn-ghost px-3.5 py-2 text-[13px]" onClick={newChat} disabled={leaving} title="Start a new chat with an empty cart">
+              <Icon.Plus width={15} height={15} />
               <span className="hidden sm:inline">New chat</span>
             </button>
             <button className="btn btn-icon btn-quiet relative lg:hidden" onClick={() => setDrawer(true)} aria-label={`Cart, ${cartCount} items`}>
               <Icon.Cart />
               {cartCount > 0 && (
-                <span className="bg-brand absolute -right-0.5 -top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold text-white">
+                <span className="animate-pop absolute right-0.5 top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-accent px-1 font-mono text-[10px] font-semibold text-accent-ink">
                   {cartCount}
                 </span>
               )}
@@ -389,285 +468,298 @@ export function Genie({
         </div>
       </header>
 
-      <div className="mx-auto grid min-h-0 w-full max-w-6xl flex-1 lg:grid-cols-[minmax(0,1fr)_350px] lg:gap-5 lg:px-4">
-        <section className="flex min-h-0 min-w-0 flex-col">
-          <div className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-5 sm:px-4 lg:px-1">
-            {messages.length === 0 && (
-              <div className="animate-rise mx-auto mt-2 max-w-2xl text-center sm:mt-8">
-                <span className="bg-brand mx-auto flex h-16 w-16 items-center justify-center rounded-3xl text-4xl shadow-[0_8px_24px_rgb(240_83_42/0.35)]" aria-hidden>
-                  🧞
-                </span>
-                <h1 className="font-display mt-4 text-3xl font-extrabold sm:text-4xl">What are you craving, {firstName}?</h1>
-                <p className="mx-auto mt-2 max-w-lg text-muted">
-                  Tell me in your own words, in English or Hinglish. I&rsquo;ll find it, show you the cart, and order only when you say yes.
-                </p>
-                <div className="mt-6 grid gap-2.5 text-left sm:grid-cols-2">
-                  {suggestions.map((s) => (
-                    <button
-                      key={s.text}
-                      className="card group flex items-start gap-3 p-3.5 text-left text-sm transition hover:-translate-y-0.5 hover:border-accent/60 hover:shadow-[var(--shadow-lg)]"
-                      onClick={() => sendText(s.text)}
-                    >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-lg" aria-hidden>{s.emoji}</span>
-                      <span className="min-w-0">
-                        <span className="font-medium group-hover:text-accent">{s.text}</span>
-                        {s.detail && <span className="mt-0.5 block truncate text-xs text-muted">{s.detail}</span>}
-                      </span>
-                    </button>
-                  ))}
+      <div className="flex min-h-0 flex-1">
+        <section className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <div ref={scroller} onScroll={onScroll} className="flex-1 overflow-y-auto overflow-x-hidden">
+            <div ref={content} className="mx-auto w-full max-w-3xl px-4 pb-10 pt-8 sm:px-8">
+              {messages.length === 0 && (
+                <div className="pt-[6vh]">
+                  <h1 className="font-display text-[clamp(2.6rem,6vw,4.6rem)] leading-[0.95]">
+                    <span className="line-mask"><span>{hello.hello}</span></span>
+                    <span className="line-mask"><span style={{ animationDelay: "80ms" }}><em>{hello.name}</em></span></span>
+                  </h1>
+                  <p className="animate-rise mt-5 max-w-lg text-[1.05rem] leading-relaxed text-ink-2 [animation-delay:250ms]">
+                    What are you craving? Say it in your own words, in English or Hinglish. I&rsquo;ll find it, show you the bill, and order only when you
+                    say yes.
+                  </p>
+                  <ol className="mt-10 border-t border-border">
+                    {suggestions.map((s, i) => (
+                      <li key={s.text} className="animate-rise border-b border-border" style={{ animationDelay: `${330 + i * 70}ms` }}>
+                        <button
+                          className="group flex w-full items-center gap-5 py-4 text-left transition-[padding] duration-500 ease-[var(--ease-out)] hover:pl-2"
+                          onClick={() => sendText(s.text)}
+                        >
+                          <span className="font-mono text-[11px] text-muted transition-colors group-hover:text-accent-strong">{String(i + 1).padStart(2, "0")}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[15px]">{s.text}</span>
+                            {s.detail && <span className="mt-0.5 block truncate text-xs text-muted">{s.detail}</span>}
+                          </span>
+                          <Icon.Arrow
+                            width={16}
+                            height={16}
+                            className="shrink-0 -translate-x-2 text-muted opacity-0 transition-all duration-500 ease-[var(--ease-out)] group-hover:translate-x-0 group-hover:text-foreground group-hover:opacity-100"
+                          />
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                  <p className="animate-fade mt-6 flex items-center gap-1.5 text-xs text-muted [animation-delay:800ms]">
+                    <Icon.Shield width={13} height={13} /> Your diet, allergies and budget are checked on every step.
+                  </p>
                 </div>
-                <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-muted">
-                  <Icon.Shield width={14} height={14} /> Your diet, allergies and budget are checked on every step.
-                </p>
-              </div>
-            )}
+              )}
 
-            <ol className="mx-auto flex max-w-3xl flex-col gap-5">
-              {messages.map((m) =>
-                m.role === "user" ? (
-                  <li key={m.id} className="animate-rise flex justify-end">
-                    <div className="bg-brand max-w-[85%] break-words rounded-2xl rounded-br-md px-4 py-2.5 text-white shadow-[0_4px_14px_rgb(240_83_42/0.25)]">
-                      <TextPart text={textOf(m)} role="user" />
-                    </div>
-                  </li>
-                ) : (
-                  <li key={m.id} className="animate-rise flex gap-2.5">
-                    <GenieAvatar />
-                    <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
-                      {blocksOf(m).map((b) =>
-                        b.kind === "text" ? (
-                          <div key={b.key} className="max-w-full break-words rounded-2xl rounded-tl-md border border-border bg-surface px-4 py-2.5 shadow-soft">
-                            <TextPart text={b.text} role="assistant" />
-                          </div>
-                        ) : (
-                          <div key={b.key} className="flex w-full max-w-xl flex-col gap-2">
-                            <ToolTrace tools={b.tools} />
-                            {b.tools
-                              .filter((t) => t.toolName === "preview_order" && t.state === "output-available" && !toolError(t).code)
-                              .map((t) => (
-                                <PreviewCard
-                                  key={`card-${t.toolCallId}`}
-                                  preview={t.output as Preview}
-                                  state={previewStates.get(t.toolCallId) ?? "stale"}
-                                  disabled={busy}
-                                  onSend={(text) => (text.startsWith("Not yet") ? inputRef.current?.focus() : sendText(text))}
-                                />
-                              ))}
-                            {b.tools
-                              .filter((t) => t.toolName === "place_order" && t.state === "output-available" && !toolError(t).code)
-                              .map((t) => {
-                                const o = t.output as { order_id: string; eta_minutes: number; total: number };
-                                return (
-                                  <div key={`ord-${t.toolCallId}`} className="card overflow-hidden border-ok/40">
-                                    <div className="flex items-center gap-3 bg-ok-soft px-4 py-3">
-                                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ok text-white">
-                                        <Icon.Check width={18} height={18} />
+              <ol className="flex flex-col gap-8">
+                {messages.map((m) =>
+                  m.role === "user" ? (
+                    <li key={m.id} className="flex justify-end">
+                      <div className="animate-pop max-w-[82%] origin-bottom-right break-words rounded-[22px] rounded-br-[8px] bg-inverse px-4 py-2.5 text-[15px] leading-relaxed text-inverse-fg">
+                        <TextPart text={textOf(m)} role="user" />
+                      </div>
+                    </li>
+                  ) : (
+                    <li key={m.id} className="flex gap-3.5">
+                      <div className="pt-0.5">
+                        <GenieAvatar thinking={status === "streaming" && m.id === lastId} />
+                      </div>
+                      <div className="flex min-w-0 flex-1 flex-col items-start gap-4">
+                        {blocksOf(m).map((b) =>
+                          b.kind === "text" ? (
+                            <div key={b.key} className="animate-fade max-w-full break-words text-[15px] leading-[1.7] text-foreground">
+                              <TextPart text={b.text} role="assistant" />
+                            </div>
+                          ) : (
+                            <div key={b.key} className="flex w-full max-w-xl flex-col gap-4">
+                              <ToolTrace tools={b.tools} />
+                              {b.tools
+                                .filter((t) => t.toolName === "preview_order" && t.state === "output-available" && !toolError(t).code)
+                                .map((t) => (
+                                  <PreviewCard
+                                    key={`card-${t.toolCallId}`}
+                                    preview={t.output as Preview}
+                                    state={previewStates.get(t.toolCallId) ?? "stale"}
+                                    disabled={busy}
+                                    onSend={(text) => (text.startsWith("Not yet") ? inputRef.current?.focus() : sendText(text))}
+                                  />
+                                ))}
+                              {b.tools
+                                .filter((t) => t.toolName === "place_order" && t.state === "output-available" && !toolError(t).code)
+                                .map((t) => {
+                                  const o = t.output as { order_id: string; eta_minutes: number; total: number };
+                                  return (
+                                    <div key={`ord-${t.toolCallId}`} className="animate-pop flex w-full max-w-md items-center gap-3.5 rounded-2xl border border-border bg-surface p-3.5 pr-2">
+                                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ok text-white">
+                                        <svg className="draw" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
                                       </span>
-                                      <div className="min-w-0">
-                                        <p className="font-semibold text-ok">Order placed!</p>
-                                        <p className="truncate text-xs text-muted">
-                                          {rupees(o.total)} · arriving in ~{o.eta_minutes} min · {o.order_id}
+                                      <div className="min-w-0 flex-1">
+                                        <p className="font-medium">Order placed</p>
+                                        <p className="truncate font-mono text-[11px] text-muted">
+                                          {rupees(o.total)} · ~{o.eta_minutes} min · {o.order_id}
                                         </p>
                                       </div>
+                                      <button
+                                        className="btn btn-ghost shrink-0 px-3.5 py-2 text-[13px]"
+                                        onClick={() => {
+                                          setTrackId(o.order_id);
+                                          setDrawer(true);
+                                        }}
+                                      >
+                                        Track
+                                        <Icon.Arrow className="arrow" width={14} height={14} />
+                                      </button>
                                     </div>
-                                    <button
-                                      className="flex w-full items-center justify-between px-4 py-2.5 text-sm font-semibold text-accent hover:bg-surface-2"
-                                      onClick={() => {
-                                        setTrackId(o.order_id);
-                                        setDrawer(true);
-                                      }}
-                                    >
-                                      <span>🛵 Track it live</span>
-                                      <span aria-hidden>→</span>
-                                    </button>
-                                  </div>
-                                );
-                              })}
-                          </div>
-                        ),
-                      )}
-                    </div>
+                                  );
+                                })}
+                            </div>
+                          ),
+                        )}
+                      </div>
+                    </li>
+                  ),
+                )}
+                {status === "submitted" && (
+                  <li className="animate-fade flex items-center gap-3.5">
+                    <GenieAvatar thinking />
+                    <span className="shimmer text-sm">Genie is thinking…</span>
                   </li>
-                ),
-              )}
-              {status === "submitted" && (
-                <li className="flex items-center gap-2.5">
-                  <GenieAvatar />
-                  <span className="flex items-center gap-1 rounded-2xl rounded-tl-md border border-border bg-surface px-4 py-3" aria-hidden>
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-accent" />
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-accent [animation-delay:120ms]" />
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-accent [animation-delay:240ms]" />
-                  </span>
-                  <span className="text-xs text-muted">Genie is thinking…</span>
-                </li>
-              )}
-              {error && (
-                <li className="rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
-                  {friendlyError(error)}{" "}
-                  <button className="font-semibold underline" onClick={() => regenerate()}>Try again</button>
-                </li>
-              )}
-            </ol>
-            <div ref={bottom} />
+                )}
+                {error && (
+                  <li className="animate-rise flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
+                    <span>{friendlyError(error)}</span>
+                    <button className="link link-under font-medium" onClick={() => regenerate()}>Try again</button>
+                  </li>
+                )}
+              </ol>
+            </div>
           </div>
 
-          <div className="border-t border-border bg-background/95 px-3 pb-3 pt-2.5 backdrop-blur sm:px-4 lg:px-1">
-            {/* Small screens: the cart and live order live in a drawer; show what's in it here. */}
-            {(trackId || cartCount > 0) && (
-              <div className="mx-auto mb-2 flex max-w-3xl gap-2 lg:hidden">
-                {trackId && (
-                  <button className="chip border-accent/40 bg-accent-soft py-1.5 text-accent" onClick={() => setDrawer(true)}>🛵 Track order</button>
-                )}
-                {cartCount > 0 && (
-                  <button className="chip py-1.5" onClick={() => setDrawer(true)}>
-                    🛒 {cartCount} item{cartCount === 1 ? "" : "s"} · {rupees(cart?.total ?? 0)}
-                  </button>
-                )}
-              </div>
+          <div className="relative shrink-0 px-3 pb-3 sm:px-6 sm:pb-4">
+            {/* Messages fade out beneath the composer. */}
+            <div className="pointer-events-none absolute inset-x-0 -top-10 h-10 bg-gradient-to-t from-background to-transparent" aria-hidden />
+            {!following && messages.length > 0 && (
+              <button
+                onClick={jumpToLatest}
+                className="animate-pop absolute -top-12 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs shadow-lift"
+              >
+                <Icon.Send width={13} height={13} className="rotate-180" /> Latest
+              </button>
             )}
-            {(ledger.max_total !== undefined || ledger.max_eta_minutes !== undefined || ledger.exclude_allergens?.length || ledger.diet) && (
-              <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center gap-1.5 text-xs">
-                <span className="text-muted">Remembered for this chat:</span>
-                {ledger.max_total !== undefined && <span className="chip">total ≤ {rupees(ledger.max_total)}</span>}
-                {ledger.max_eta_minutes !== undefined && <span className="chip">≤ {ledger.max_eta_minutes} min</span>}
-                {ledger.exclude_allergens?.map((a) => <span key={a} className="chip">no {ALLERGEN_LABEL[a] ?? a}</span>)}
-                {ledger.diet && <span className="chip">{DIET_LABEL[ledger.diet] ?? ledger.diet}</span>}
-              </div>
-            )}
-            {queued && (
-              <p className="mx-auto mb-2 flex max-w-3xl items-center gap-2 text-xs text-muted">
-                <span className="min-w-0 truncate">⏳ Will send “{queued}” when Genie finishes.</span>
-                <button
-                  className="shrink-0 font-semibold text-accent hover:underline"
-                  onClick={() => {
-                    setInput(queued);
-                    setQueued(null);
-                    inputRef.current?.focus();
-                  }}
-                >
-                  Edit
-                </button>
-              </p>
-            )}
-            <form
-              className="mx-auto max-w-3xl"
-              onSubmit={(e) => {
-                e.preventDefault();
-                sendText(input);
-              }}
-            >
-              <div className="flex items-end gap-1.5 rounded-[22px] border border-border bg-surface p-1.5 shadow-soft transition focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_oklab,var(--accent)_18%,transparent)]">
-                {micOk && (
+            <div className="mx-auto max-w-3xl">
+              {/* Small screens: the cart and live order live in a sheet; show what's in it here. */}
+              {(trackId || cartCount > 0) && (
+                <div className="mb-2 flex gap-2 lg:hidden">
+                  {trackId && (
+                    <button className="chip gap-1.5 border-foreground/20 py-1.5" onClick={() => setDrawer(true)}>
+                      <span className="h-1.5 w-1.5 rounded-full bg-accent" /> Track order
+                    </button>
+                  )}
+                  {cartCount > 0 && (
+                    <button className="chip py-1.5" onClick={() => setDrawer(true)}>
+                      <Icon.Cart width={13} height={13} /> {cartCount} item{cartCount === 1 ? "" : "s"} · {rupees(cart?.total ?? 0)}
+                    </button>
+                  )}
+                </div>
+              )}
+              {(ledger.max_total !== undefined || ledger.max_eta_minutes !== undefined || ledger.exclude_allergens?.length || ledger.diet) && (
+                <div className="animate-rise mb-2 flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="eyebrow mr-1 text-[10px]">This chat</span>
+                  {ledger.max_total !== undefined && <span className="chip">total ≤ {rupees(ledger.max_total)}</span>}
+                  {ledger.max_eta_minutes !== undefined && <span className="chip">≤ {ledger.max_eta_minutes} min</span>}
+                  {ledger.exclude_allergens?.map((a) => <span key={a} className="chip">no {ALLERGEN_LABEL[a] ?? a}</span>)}
+                  {ledger.diet && <span className="chip">{DIET_LABEL[ledger.diet] ?? ledger.diet}</span>}
+                </div>
+              )}
+              {queued && (
+                <p className="animate-rise mb-2 flex items-center gap-2 text-xs text-muted">
+                  <span className="animate-breathe h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                  <span className="min-w-0 truncate">Sends &ldquo;{queued}&rdquo; when Genie finishes.</span>
                   <button
-                    type="button"
-                    onClick={toggleMic}
-                    aria-label={listening ? "Stop listening" : "Speak your order"}
-                    title={listening ? "Stop listening" : "Speak your order"}
-                    className={`btn btn-icon shrink-0 ${listening ? "btn-primary animate-pulse" : "btn-quiet"}`}
-                  >
-                    <Icon.Mic />
-                  </button>
-                )}
-                <textarea
-                  ref={inputRef}
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      sendText(input);
-                    }
-                  }}
-                  rows={1}
-                  placeholder={listening ? "Listening…" : busy ? "Type your next message…" : "Tell Genie what you'd like to eat…"}
-                  className="max-h-40 min-h-10 min-w-0 flex-1 resize-none bg-transparent px-2 py-2.5 text-[0.95rem] leading-snug outline-none placeholder:text-muted"
-                  aria-label="Message Genie"
-                />
-                {busy && (
-                  <button type="button" className="btn btn-icon btn-ghost shrink-0" onClick={() => stop()} aria-label="Stop Genie" title="Stop Genie">
-                    <Icon.Stop width={16} height={16} />
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  className="btn btn-icon btn-primary shrink-0"
-                  disabled={!input.trim()}
-                  aria-label={busy ? "Send when Genie finishes" : "Send"}
-                  title={busy ? "Send when Genie finishes" : "Send"}
-                >
-                  <Icon.Send />
-                </button>
-              </div>
-            </form>
-            {(micOk || ttsOk) && (
-              <div className="mx-auto mt-2 flex max-w-3xl flex-wrap items-center gap-x-4 gap-y-1.5 px-1 text-xs text-muted">
-                <label className="flex items-center gap-1.5">
-                  Language
-                  <select
-                    value={lang}
-                    onChange={(e) => {
-                      const l = e.target.value as Lang;
-                      setLang(l);
-                      store.set("twiggy.lang", l);
+                    className="link link-under shrink-0 font-medium text-foreground"
+                    onClick={() => {
+                      setInput(queued);
+                      setQueued(null);
+                      inputRef.current?.focus();
                     }}
-                    className="rounded-lg border border-border bg-surface px-1.5 py-1 text-foreground"
                   >
-                    <option value="en-IN">English (India)</option>
-                    <option value="hi-IN">Hindi / Hinglish</option>
-                  </select>
-                </label>
-                {ttsOk && (
-                  <label className="flex cursor-pointer items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      className="accent-[var(--accent)]"
-                      checked={speakOn}
-                      onChange={(e) => {
-                        setSpeakOn(e.target.checked);
-                        store.set("twiggy.speak", e.target.checked ? "1" : "0");
-                        if (!e.target.checked) stopSpeaking();
-                      }}
-                    />
-                    <Icon.Speaker width={14} height={14} /> Read replies aloud
-                  </label>
-                )}
-                {ttsOk && speakOn && voices.length > 0 && (
-                  <label className="flex min-w-0 items-center gap-1.5">
-                    Voice
-                    <select
-                      value={voiceName}
-                      onChange={(e) => {
-                        setVoiceName(e.target.value);
-                        store.set(`twiggy.voice.${lang}`, e.target.value);
-                        speak(VOICE_SAMPLE[lang], lang, e.target.value || undefined);
-                      }}
-                      className="max-w-[13rem] truncate rounded-lg border border-border bg-surface px-1.5 py-1 text-foreground"
-                    >
-                      <option value="">Auto: {shortVoiceName(voices[0].name)}</option>
-                      {voices.map((v) => (
-                        <option key={v.name} value={v.name}>{shortVoiceName(v.name)}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-              </div>
-            )}
+                    Edit
+                  </button>
+                </p>
+              )}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  sendText(input);
+                }}
+              >
+                <div className="rounded-[26px] border border-border bg-surface shadow-lift transition-[border-color,box-shadow] duration-500 ease-[var(--ease-out)] focus-within:border-foreground/30">
+                  <textarea
+                    ref={inputRef}
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        sendText(input);
+                      }
+                    }}
+                    rows={1}
+                    placeholder={listening ? "Listening…" : busy ? "Type your next message…" : "Tell Genie what you'd like to eat…"}
+                    className="block max-h-40 min-h-12 w-full resize-none bg-transparent px-5 pb-1 pt-4 text-[15px] leading-snug outline-none placeholder:text-muted"
+                    aria-label="Message Genie"
+                  />
+                  <div className="flex items-center gap-1.5 px-2.5 pb-2.5 pt-1">
+                    {micOk && (
+                      <button
+                        type="button"
+                        onClick={toggleMic}
+                        aria-label={listening ? "Stop listening" : "Speak your order"}
+                        title={listening ? "Stop listening" : "Speak your order"}
+                        className={`btn btn-icon relative h-9 w-9 shrink-0 ${listening ? "btn-accent" : "btn-quiet"}`}
+                      >
+                        {listening && <span className="ping-soft absolute inset-0 rounded-full bg-accent" aria-hidden />}
+                        <Icon.Mic width={17} height={17} className="relative" />
+                      </button>
+                    )}
+                    {(micOk || ttsOk) && (
+                      <LangSwitch
+                        lang={lang}
+                        onChange={(l) => {
+                          setLang(l);
+                          store.set("twiggy.lang", l);
+                        }}
+                      />
+                    )}
+                    {ttsOk && (
+                      <button
+                        type="button"
+                        aria-pressed={speakOn}
+                        title={speakOn ? "Stop reading replies aloud" : "Read replies aloud"}
+                        aria-label="Read replies aloud"
+                        onClick={() => {
+                          const on = !speakOn;
+                          setSpeakOn(on);
+                          store.set("twiggy.speak", on ? "1" : "0");
+                          if (!on) stopSpeaking();
+                        }}
+                        className={`btn btn-icon h-9 w-9 shrink-0 ${speakOn ? "bg-surface-2 text-foreground" : "btn-quiet"}`}
+                      >
+                        <Icon.Speaker width={16} height={16} />
+                      </button>
+                    )}
+                    {ttsOk && speakOn && voices.length > 0 && (
+                      <select
+                        value={voiceName}
+                        aria-label="Voice"
+                        onChange={(e) => {
+                          setVoiceName(e.target.value);
+                          store.set(`twiggy.voice.${lang}`, e.target.value);
+                          speak(VOICE_SAMPLE[lang], lang, e.target.value || undefined);
+                        }}
+                        className="animate-fade min-w-0 max-w-[11rem] truncate rounded-full bg-surface-2 px-2.5 py-1.5 text-[11px] text-foreground outline-none"
+                      >
+                        <option value="">Auto: {shortVoiceName(voices[0].name)}</option>
+                        {voices.map((v) => (
+                          <option key={v.name} value={v.name}>{shortVoiceName(v.name)}</option>
+                        ))}
+                      </select>
+                    )}
+                    <div className="ml-auto flex items-center gap-1.5">
+                      {busy && (
+                        <button type="button" className="btn btn-icon btn-ghost animate-pop h-9 w-9" onClick={() => stop()} aria-label="Stop Genie" title="Stop Genie">
+                          <Icon.Stop width={15} height={15} />
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        className={`btn btn-icon h-9 w-9 ${input.trim() ? "btn-primary" : "bg-surface-2 text-muted"}`}
+                        disabled={!input.trim()}
+                        aria-label={busy ? "Send when Genie finishes" : "Send"}
+                        title={busy ? "Send when Genie finishes" : "Send"}
+                      >
+                        <Icon.Send width={17} height={17} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </form>
+              <p className="mt-2 hidden text-center text-[11px] text-muted sm:block">
+                Genie can make mistakes. The server still checks every order against your rules.
+              </p>
+            </div>
           </div>
         </section>
 
-        <aside className="hidden min-h-0 overflow-y-auto py-5 lg:block">{side}</aside>
+        <aside className="hidden w-[370px] shrink-0 overflow-y-auto border-l border-border px-7 py-8 lg:block">{side}</aside>
       </div>
 
       {/* Cart and live order as a bottom sheet on small screens. */}
       {drawer && (
         <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Cart and order">
-          <button className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" aria-label="Close" onClick={() => setDrawer(false)} />
-          <div className="animate-rise absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-3xl border-t border-border bg-background p-4 pb-6 shadow-[var(--shadow-lg)]">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="mx-auto h-1.5 w-10 rounded-full bg-border" aria-hidden />
-            </div>
-            <div className="mb-3 flex items-center justify-between">
-              <p className="font-display text-lg font-bold">Your order</p>
+          <button className="animate-fade absolute inset-0 bg-black/40 backdrop-blur-[3px]" aria-label="Close" onClick={() => setDrawer(false)} />
+          <div className="animate-sheet absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-[28px] border-t border-border bg-background px-5 pb-8 pt-3">
+            <span className="mx-auto mb-4 block h-1 w-10 rounded-full bg-border" aria-hidden />
+            <div className="mb-6 flex items-center justify-between">
+              <p className="font-display text-3xl">Your order</p>
               <button className="btn btn-icon btn-quiet" onClick={() => setDrawer(false)} aria-label="Close">
                 <Icon.Close />
               </button>

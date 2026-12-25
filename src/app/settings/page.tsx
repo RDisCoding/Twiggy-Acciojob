@@ -10,13 +10,26 @@ import { McpTokens, ProfileForm } from "@/components/settings";
 export const dynamic = "force-dynamic";
 
 const STATUS: Record<string, { label: string; tone: string }> = {
-  PLACED: { label: "Placed", tone: "border-accent/40 text-accent" },
-  ACCEPTED: { label: "Accepted", tone: "border-accent/40 text-accent" },
-  PREPARING: { label: "Cooking", tone: "border-accent/40 text-accent" },
-  OUT_FOR_DELIVERY: { label: "On the way", tone: "border-accent/40 text-accent" },
-  DELIVERED: { label: "Delivered", tone: "border-ok/40 text-ok" },
-  CANCELLED: { label: "Cancelled", tone: "border-danger/40 text-danger" },
+  PLACED: { label: "Placed", tone: "text-foreground" },
+  ACCEPTED: { label: "Accepted", tone: "text-foreground" },
+  PREPARING: { label: "Cooking", tone: "text-foreground" },
+  OUT_FOR_DELIVERY: { label: "On the way", tone: "text-foreground" },
+  DELIVERED: { label: "Delivered", tone: "text-ok" },
+  CANCELLED: { label: "Cancelled", tone: "text-danger" },
 };
+
+function Section({ n, title, text, children }: { n: string; title: string; text: string; children: React.ReactNode }) {
+  return (
+    <section className="grid gap-6 border-t border-border py-12 md:grid-cols-[15rem_1fr] md:gap-12">
+      <div>
+        <p className="font-mono text-[11px] text-muted">{n}</p>
+        <h2 className="font-display mt-2 text-3xl leading-tight">{title}</h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted">{text}</p>
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
+}
 
 export default async function SettingsPage() {
   const user = await currentUser();
@@ -29,45 +42,48 @@ export default async function SettingsPage() {
   const orders = await listOrders(makeCtx(user.db, user.userId), 10);
 
   return (
-    <div className="bg-glow min-h-screen">
-      <header className="border-b border-border bg-surface/90 backdrop-blur">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-2.5">
+    <div className="grain relative min-h-screen">
+      <header className="sticky top-0 z-30 border-b border-border bg-background/80 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-5 py-2.5 sm:px-8">
           <Logo href="/chat" />
-          <Link href="/chat" className="btn btn-ghost px-3 py-2">
-            <Icon.Back width={16} height={16} /> Back to Genie
+          <Link href="/chat" className="btn btn-ghost px-3.5 py-2 text-[13px]">
+            <Icon.Back width={15} height={15} /> Back to Genie
           </Link>
         </div>
       </header>
-      <main className="mx-auto flex max-w-3xl flex-col gap-5 px-4 py-8">
-        <div>
-          <h1 className="font-display text-3xl font-extrabold">Settings</h1>
-          <p className="mt-1 text-sm text-muted">Signed in as {p.name}.</p>
+      <main className="relative z-10 mx-auto max-w-5xl px-5 pb-24 pt-14 sm:px-8">
+        <div className="animate-rise pb-12">
+          <p className="eyebrow">Signed in as {p.name}</p>
+          <h1 className="font-display mt-4 text-[clamp(3rem,7vw,5.5rem)] leading-[0.95]">Settings</h1>
         </div>
-        <ProfileForm
-          initial={{ name: p.name, diet: p.diet, allergens: p.allergens, budget: p.budget, city: p.city, locality: p.locality, address_line: p.addressLine }}
-        />
-        <McpTokens baseUrl={baseUrl} />
-        <section className="card p-5 sm:p-6">
-          <h2 className="font-display text-xl font-bold">🧾 Recent orders</h2>
+        <Section n="01" title="Profile" text="Genie and every MCP client follow these on each search, cart change and order.">
+          <ProfileForm
+            initial={{ name: p.name, diet: p.diet, allergens: p.allergens, budget: p.budget, city: p.city, locality: p.locality, address_line: p.addressLine }}
+          />
+        </Section>
+        <Section n="02" title="MCP access" text="Use Twiggy from Claude, Cursor or any MCP client, with the same guardrails.">
+          <McpTokens baseUrl={baseUrl} />
+        </Section>
+        <Section n="03" title="Recent orders" text="Your last ten orders, newest first.">
           {orders.length === 0 ? (
-            <p className="mt-2 text-sm text-muted">No orders yet.</p>
+            <p className="text-sm text-muted">No orders yet.</p>
           ) : (
-            <ul className="mt-3 divide-y divide-border text-sm">
+            <ul className="divide-y divide-border border-y border-border text-sm">
               {orders.map((o) => (
-                <li key={o.order_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+                <li key={o.order_id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-4">
                   <span className="min-w-0 flex-1">
-                    <span className="font-semibold">{o.restaurant_name}</span>
-                    <span className="block break-words text-xs text-muted">
+                    <span className="font-display text-xl">{o.restaurant_name}</span>
+                    <span className="mt-0.5 block break-words text-xs text-muted">
                       {o.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")} · <span className="font-mono">{o.order_id}</span>
                     </span>
                   </span>
-                  <span className="font-semibold tabular-nums">₹{o.total}</span>
-                  <span className={`chip ${STATUS[o.status]?.tone ?? ""}`}>{STATUS[o.status]?.label ?? o.status}</span>
+                  <span className="font-mono tabular-nums">₹{o.total}</span>
+                  <span className={`w-20 text-right font-mono text-[11px] uppercase tracking-wider ${STATUS[o.status]?.tone ?? ""}`}>{STATUS[o.status]?.label ?? o.status}</span>
                 </li>
               ))}
             </ul>
           )}
-        </section>
+        </Section>
       </main>
     </div>
   );

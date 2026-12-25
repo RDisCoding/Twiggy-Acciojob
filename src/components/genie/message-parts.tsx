@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { UIMessage } from "ai";
 import { CANCEL_PREVIEW_TEXT, CONFIRM_BUTTON_TEXT } from "@/agent/consent";
+import { Icon } from "@/components/brand";
 import { Markdown } from "./markdown";
 import { rupees, type OrderSummary, type Preview } from "./types";
 
@@ -128,61 +129,92 @@ function resultSummary(t: ToolPart): string {
   }
 }
 
+function StatusNode({ running, guarded, failed }: { running: boolean; guarded: boolean; failed: boolean }) {
+  const cls = running
+    ? "border-border bg-background"
+    : guarded
+      ? "border-transparent bg-accent text-accent-ink"
+      : failed
+        ? "border-transparent bg-danger text-white"
+        : "border-transparent bg-inverse text-inverse-fg";
+  return (
+    <span className={`absolute -left-[29px] top-[3px] flex h-[18px] w-[18px] items-center justify-center rounded-full border transition-colors duration-500 ${cls}`} aria-hidden>
+      {running ? (
+        <span className="animate-breathe h-1.5 w-1.5 rounded-full bg-muted" />
+      ) : guarded ? (
+        <Icon.Shield width={11} height={11} strokeWidth={2.2} />
+      ) : failed ? (
+        <Icon.Close width={10} height={10} strokeWidth={3} />
+      ) : (
+        <Icon.Check width={10} height={10} strokeWidth={3} />
+      )}
+    </span>
+  );
+}
+
 function ToolRow({ t }: { t: ToolPart }) {
   const [open, setOpen] = useState(false);
   const running = t.state === "input-streaming" || t.state === "input-available";
   const err = toolError(t);
   const guarded = !!err.code && GUARDRAIL_CODES.has(err.code);
   const failed = t.state === "output-error" || (!!err.code && !guarded);
-  const icon = running ? "" : guarded ? "🛡" : failed ? "✕" : "✓";
-  const tone = running
-    ? "border-accent/40 text-accent"
-    : guarded
-      ? "border-warn/30 bg-warn-soft text-warn"
-      : failed
-        ? "border-danger/30 bg-danger-soft text-danger"
-        : "border-ok/30 bg-ok-soft text-ok";
   const args = argSummary(t);
   return (
-    <li className="text-xs">
-      <button className="flex w-full items-start gap-2.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-surface-2" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        <span className={`mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold ${tone}`} aria-hidden>
-          {running ? <span className="h-2.5 w-2.5 animate-spin rounded-full border-2 border-accent border-t-transparent" /> : icon}
-        </span>
+    <li className="animate-rise relative text-[13px]">
+      <StatusNode running={running} guarded={guarded} failed={failed} />
+      <button className="group flex w-full items-start gap-2 rounded-lg py-0.5 text-left" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <span className="min-w-0 flex-1">
-          <span className="font-medium text-foreground">{LABEL[t.toolName] ?? t.toolName}</span>{" "}
-          <span className="font-mono text-[10.5px] text-muted">{t.toolName}</span>
-          {args && <span className="block truncate text-muted">{args}</span>}
+          <span className="flex flex-wrap items-baseline gap-x-2">
+            <span className={`font-medium ${running ? "shimmer" : "text-foreground"}`}>{LABEL[t.toolName] ?? t.toolName}</span>
+            {args && <span className="min-w-0 truncate font-mono text-[11px] text-muted">{args}</span>}
+          </span>
           {!running && (
-            <span className={`block break-words ${guarded ? "text-warn" : failed ? "text-danger" : "text-muted"}`}>
-              {guarded && <span className="font-semibold">{err.code} · </span>}
+            <span className={`mt-0.5 block break-words text-[12.5px] ${guarded ? "text-warn" : failed ? "text-danger" : "text-muted"}`}>
+              {guarded && <span className="font-mono text-[10.5px] font-medium tracking-wide">{err.code} · </span>}
               {resultSummary(t)}
             </span>
           )}
         </span>
-        <span className="mt-0.5 text-muted" aria-hidden>{open ? "▾" : "▸"}</span>
+        <Icon.Chevron
+          width={14}
+          height={14}
+          className={`mt-1 shrink-0 text-muted opacity-0 transition-all duration-300 group-hover:opacity-100 ${open ? "rotate-90 opacity-100" : ""}`}
+          aria-hidden
+        />
       </button>
-      {open && (
-        <div className="mb-1 ml-8 min-w-0 space-y-1">
-          <pre className="max-h-48 overflow-auto rounded-lg bg-surface-2 p-2 font-mono text-[11px] leading-snug">{JSON.stringify(t.input ?? {}, null, 2)}</pre>
-          {t.output !== undefined && (
-            <pre className="max-h-64 overflow-auto rounded-lg bg-surface-2 p-2 font-mono text-[11px] leading-snug">{JSON.stringify(t.output, null, 2)}</pre>
-          )}
-          {t.errorText && <pre className="whitespace-pre-wrap break-words rounded-lg bg-danger-soft p-2 font-mono text-[11px] text-danger">{t.errorText}</pre>}
+      <div className={`grid transition-[grid-template-rows] duration-500 ease-[var(--ease-out)] ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+        <div className="min-h-0 overflow-hidden">
+          <div className="space-y-1.5 pb-1 pt-2">
+            <p className="eyebrow text-[9.5px]">{t.toolName} · input</p>
+            <pre className="max-h-48 overflow-auto rounded-xl bg-surface-2 p-3 font-mono text-[11px] leading-snug">{JSON.stringify(t.input ?? {}, null, 2)}</pre>
+            {t.output !== undefined && (
+              <>
+                <p className="eyebrow pt-1 text-[9.5px]">output</p>
+                <pre className="max-h-64 overflow-auto rounded-xl bg-surface-2 p-3 font-mono text-[11px] leading-snug">{JSON.stringify(t.output, null, 2)}</pre>
+              </>
+            )}
+            {t.errorText && <pre className="whitespace-pre-wrap break-words rounded-xl bg-danger-soft p-3 font-mono text-[11px] text-danger">{t.errorText}</pre>}
+          </div>
         </div>
-      )}
+      </div>
     </li>
   );
 }
 
 export function ToolTrace({ tools }: { tools: ToolPart[] }) {
   const running = tools.some((t) => t.state === "input-streaming" || t.state === "input-available");
+  const guards = tools.filter((t) => GUARDRAIL_CODES.has(toolError(t).code ?? "")).length;
   return (
-    <div className="w-full rounded-2xl border border-border bg-surface/70 px-2 py-2">
-      <p className="flex items-center gap-1.5 px-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted">
-        <span aria-hidden>✨</span> Genie&rsquo;s steps {running && <span className="normal-case tracking-normal text-accent">· working…</span>}
+    <div className="w-full">
+      <p className="eyebrow flex items-center gap-2 text-[10px]">
+        {running ? <span className="shimmer">Working</span> : <span>{tools.length} step{tools.length === 1 ? "" : "s"}</span>}
+        {guards > 0 && (
+          <span className="flex items-center gap-1 text-warn">
+            · <Icon.Shield width={11} height={11} /> {guards} guardrail{guards === 1 ? "" : "s"}
+          </span>
+        )}
       </p>
-      <ul>{tools.map((t) => <ToolRow key={t.toolCallId} t={t} />)}</ul>
+      <ul className="ml-[9px] mt-2.5 space-y-3 border-l border-foreground/15 pl-5">{tools.map((t) => <ToolRow key={t.toolCallId} t={t} />)}</ul>
     </div>
   );
 }
@@ -190,23 +222,31 @@ export function ToolTrace({ tools }: { tools: ToolPart[] }) {
 function SummaryLines({ s }: { s: OrderSummary }) {
   return (
     <>
-      <ul className="space-y-1.5 text-sm">
+      <ul className="space-y-1.5 font-mono text-[12.5px]">
         {s.items.map((i) => (
-          <li key={i.dish_id} className="flex justify-between gap-3">
+          <li key={i.dish_id} className="flex items-baseline gap-2">
             <span className="min-w-0 break-words">
-              <span className="font-semibold text-accent">{i.quantity}×</span> {i.name}
+              <span className="text-muted">{i.quantity}×</span> {i.name}
             </span>
+            <span className="leader" />
             <span className="shrink-0 tabular-nums">{rupees(i.line_total)}</span>
           </li>
         ))}
+        <li className="flex items-baseline gap-2 text-muted">
+          <span>Delivery</span>
+          <span className="leader" />
+          <span>free</span>
+        </li>
       </ul>
-      <div className="mt-3 flex items-baseline justify-between border-t border-dashed border-border pt-2.5">
-        <span className="text-sm text-muted">Total · no delivery fee</span>
-        <span className="font-display text-xl font-extrabold tabular-nums">{rupees(s.total)}</span>
+      <div className="mt-4 flex items-end justify-between border-t border-dashed border-border pt-3">
+        <span className="pb-1 text-sm text-muted">Total</span>
+        <span className="font-display text-4xl leading-none tabular-nums">{rupees(s.total)}</span>
       </div>
-      <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted">
-        {s.eta_minutes ? <span>⏱ ~{s.eta_minutes} min</span> : null}
-        <span className="min-w-0 break-words">📍 {s.deliver_to}</span>
+      <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+        {s.eta_minutes ? (
+          <span className="flex items-center gap-1"><Icon.Clock width={13} height={13} /> ~{s.eta_minutes} min</span>
+        ) : null}
+        <span className="flex min-w-0 items-center gap-1 break-words"><Icon.Pin width={13} height={13} className="shrink-0" /> {s.deliver_to}</span>
       </p>
     </>
   );
@@ -229,44 +269,58 @@ export function PreviewCard({
   const needsApproval = preview.status === "NEEDS_AMOUNT_APPROVAL";
   const reasons = needsApproval ? preview.reasons : [];
   return (
-    <div className={`card w-full overflow-hidden ${state === "active" ? "border-accent/60 shadow-[var(--shadow-lg)]" : "opacity-70"}`}>
-      <div className={`flex items-center justify-between gap-2 px-4 py-2.5 ${state === "active" ? "bg-accent-soft" : "bg-surface-2"}`}>
-        <p className="flex min-w-0 items-center gap-2 font-semibold">
-          <span aria-hidden>🧾</span>
-          <span className="truncate">{s.restaurant?.name ?? "Your order"}</span>
-        </p>
-        {state === "placed" && <span className="chip shrink-0 border-ok/40 text-ok">✓ Ordered</span>}
-        {state === "stale" && <span className="chip shrink-0 text-muted">Out of date</span>}
-        {state === "active" && <span className="chip shrink-0 border-accent/40 text-accent">{needsApproval ? "Needs approval" : "Awaiting your yes"}</span>}
-      </div>
-      <div className="p-4">
-        <SummaryLines s={s} />
+    <div className={`animate-print relative w-full max-w-md transition-opacity duration-500 ${state === "stale" ? "opacity-55" : ""}`}>
+      <div className="receipt px-5 pt-4">
+        <div className="flex items-center justify-between gap-2">
+          <span className="eyebrow text-[10px]">Order preview</span>
+          {state === "stale" && <span className="font-mono text-[10px] uppercase tracking-wider text-muted">Out of date</span>}
+          {state === "active" && (
+            <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-foreground">
+              <span className="animate-breathe h-1.5 w-1.5 rounded-full bg-accent" />
+              {needsApproval ? "Needs approval" : "Awaiting your yes"}
+            </span>
+          )}
+        </div>
+        <p className="font-display mt-1 truncate text-[1.75rem] leading-tight">{s.restaurant?.name ?? "Your order"}</p>
+        <div className="mt-3">
+          <SummaryLines s={s} />
+        </div>
         {needsApproval && (
-          <p className="mt-3 rounded-xl bg-warn-soft px-3 py-2 text-xs text-warn">
+          <p className="mt-3 rounded-xl bg-warn-soft px-3 py-2 text-xs leading-relaxed text-warn">
             {reasons.includes("ABOVE_2000") && `Orders above ₹2,000 need you to approve the amount. `}
             {reasons.includes("OVER_PROFILE_BUDGET") && `This is above your budget of ${rupees(s.profile_budget)}.`}
           </p>
         )}
         {state === "active" && (
-          <div className="mt-3.5 flex flex-wrap gap-2">
+          <div className="mt-4 flex flex-wrap items-center gap-2 pb-1">
             {needsApproval ? (
               <button className="btn btn-primary" disabled={disabled} onClick={() => onSend(`Yes, I approve paying ${rupees(s.total)}`)}>
                 Approve {rupees(s.total)}
+                <Icon.Arrow className="arrow" width={15} height={15} />
               </button>
             ) : (
               <button className="btn btn-primary" disabled={disabled} onClick={() => onSend(CONFIRM_BUTTON_TEXT)}>
-                Yes, place the order
+                Place order
+                <Icon.Arrow className="arrow" width={15} height={15} />
               </button>
             )}
             <button className="btn btn-ghost" disabled={disabled} onClick={() => onSend("Not yet, I want to change something.")}>
-              Change something
+              Change
             </button>
-            <button className="btn btn-quiet text-danger" disabled={disabled} onClick={() => onSend(CANCEL_PREVIEW_TEXT)}>
+            <button className="btn btn-quiet hover:!bg-danger-soft hover:!text-danger" disabled={disabled} onClick={() => onSend(CANCEL_PREVIEW_TEXT)}>
               Cancel
             </button>
           </div>
         )}
       </div>
+      {state === "placed" && (
+        <span
+          className="animate-stamp pointer-events-none absolute right-5 top-10 rotate-[-9deg] rounded-md border-2 border-ok px-2.5 py-1 font-mono text-sm font-semibold uppercase tracking-[0.2em] text-ok"
+          aria-label="Ordered"
+        >
+          Ordered
+        </span>
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ProfileFields, readProfile, type ProfileValues } from "./auth-forms";
+import { CopyButton } from "./copy-button";
 
 async function call(url: string, method: string, body?: unknown) {
   const res = await fetch(url, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -17,7 +18,7 @@ export function ProfileForm({ initial }: { initial: ProfileValues & { name: stri
   const [busy, setBusy] = useState(false);
   return (
     <form
-      className="card flex flex-col gap-4 p-5 sm:p-6"
+      className="flex flex-col gap-5"
       onSubmit={async (e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
@@ -34,14 +35,10 @@ export function ProfileForm({ initial }: { initial: ProfileValues & { name: stri
         }
       }}
     >
-      <div>
-        <h2 className="font-display text-xl font-bold">👤 Profile</h2>
-        <p className="mt-0.5 text-sm text-muted">Genie and every MCP client follow these on each search, cart change and order.</p>
-      </div>
-      <label className="label">Name<input name="name" className="input mt-1.5 font-normal" defaultValue={initial.name} /></label>
+      <label className="label">Name<input name="name" className="input mt-2 font-normal" defaultValue={initial.name} /></label>
       <ProfileFields initial={initial} />
-      {msg && <p className={`rounded-xl px-3 py-2 text-sm ${msg.ok ? "bg-ok-soft text-ok" : "bg-danger-soft text-danger"}`}>{msg.text}</p>}
-      <button className="btn btn-primary self-start px-5" disabled={busy}>{busy ? "Saving…" : "Save profile"}</button>
+      {msg && <p className={`animate-rise rounded-xl px-3.5 py-2.5 text-sm ${msg.ok ? "bg-ok-soft text-ok" : "bg-danger-soft text-danger"}`}>{msg.text}</p>}
+      <button className="btn btn-primary self-start px-6 py-3" disabled={busy}>{busy ? "Saving…" : "Save profile"}</button>
     </form>
   );
 }
@@ -49,24 +46,13 @@ export function ProfileForm({ initial }: { initial: ProfileValues & { name: stri
 type TokenRow = { id: string; prefix: string; label: string; createdAt: string; lastUsedAt: string | null; expiresAt: string | null };
 
 function Snippet({ title, code }: { title: string; code: string }) {
-  const [copied, setCopied] = useState(false);
   return (
-    <div>
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-semibold">{title}</p>
-        <button
-          type="button"
-          className="btn btn-quiet px-2 py-1 text-xs text-accent"
-          onClick={async () => {
-            await navigator.clipboard.writeText(code);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          }}
-        >
-          {copied ? "Copied" : "Copy"}
-        </button>
+    <div className="overflow-hidden rounded-2xl bg-inverse text-inverse-fg">
+      <div className="flex items-center justify-between border-b border-inverse-border py-2 pl-4 pr-2">
+        <p className="font-mono text-[11px] text-inverse-muted">{title}</p>
+        <CopyButton text={code} className="text-inverse-muted hover:bg-inverse-fg/10 hover:text-inverse-fg" />
       </div>
-      <pre className="mt-1.5 overflow-x-auto rounded-xl border border-border bg-[#1e1915] p-3.5 font-mono dark:bg-[#0d0a08] text-xs leading-relaxed text-[#f6efe8]">{code}</pre>
+      <pre className="overflow-x-auto p-4 font-mono text-xs leading-relaxed">{code}</pre>
     </div>
   );
 }
@@ -85,14 +71,11 @@ export function McpTokens({ baseUrl }: { baseUrl: string }) {
 
   const token = fresh ?? "twg_YOUR_TOKEN";
   return (
-    <section className="card flex flex-col gap-4 p-5 sm:p-6">
-      <div>
-        <h2 className="font-display text-xl font-bold">🔌 Use Twiggy from Claude, Cursor or any MCP client</h2>
-        <p className="mt-1 text-sm text-muted">
-          Create a personal token and add Twiggy as a remote MCP server at <code className="break-all rounded bg-surface-2 px-1 font-mono">{mcpUrl}</code>. The same safety rules (your diet,
-          allergies, budget, and a confirmation before every order) apply there too.
-        </p>
-      </div>
+    <div className="flex flex-col gap-5">
+      <p className="text-sm leading-relaxed text-ink-2">
+        Create a personal token and add Twiggy as a remote MCP server at <code className="break-all rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[0.85em]">{mcpUrl}</code>. The same safety rules (your diet,
+        allergies, budget, and a confirmation before every order) apply there too.
+      </p>
       <form
         className="flex flex-wrap gap-2"
         onSubmit={async (e) => {
@@ -112,17 +95,20 @@ export function McpTokens({ baseUrl }: { baseUrl: string }) {
         <button className="btn btn-primary">Create token</button>
       </form>
       {fresh && (
-        <div className="rounded-xl border border-ok/40 bg-ok-soft p-3 text-sm">
-          <p className="font-semibold text-ok">Copy your token now. It won&rsquo;t be shown again.</p>
-          <code className="mt-1 block break-all font-mono text-xs">{fresh}</code>
+        <div className="animate-rise rounded-2xl border border-ok/40 bg-ok-soft p-4 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-medium text-ok">Copy your token now. It won&rsquo;t be shown again.</p>
+            <CopyButton text={fresh} className="text-ok hover:bg-ok/10" />
+          </div>
+          <code className="mt-2 block break-all font-mono text-xs">{fresh}</code>
         </div>
       )}
       {error && <p className="text-sm text-danger">{error}</p>}
       {tokens.length > 0 && (
-        <ul className="divide-y divide-border rounded-xl border border-border text-sm">
+        <ul className="divide-y divide-border rounded-2xl border border-border text-sm">
           {tokens.map((t) => (
             <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
-              <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs">{t.prefix}…</span>
+              <span className="rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-xs">{t.prefix}…</span>
               <span className="min-w-0 flex-1 truncate">{t.label || "MCP client"}</span>
               <span className="text-xs text-muted">{t.lastUsedAt ? `used ${new Date(t.lastUsedAt).toLocaleString("en-IN")}` : "never used"}</span>
               <button
@@ -162,6 +148,6 @@ export function McpTokens({ baseUrl }: { baseUrl: string }) {
         <Snippet title="Claude Code" code={`claude mcp add --transport http twiggy ${mcpUrl} --header "Authorization: Bearer ${token}"`} />
         <Snippet title="MCP Inspector" code={`npx @modelcontextprotocol/inspector\n# Transport: Streamable HTTP · URL: ${mcpUrl}\n# Header: Authorization: Bearer ${token}`} />
       </div>
-    </section>
+    </div>
   );
 }

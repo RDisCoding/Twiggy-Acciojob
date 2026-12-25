@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Icon, Sprout } from "@/components/brand";
 import { rupees, type CartView, type Order, type OrderStatus } from "./types";
 
 const VEG_DOT: Record<string, string> = { veg: "border-ok after:bg-ok", egg: "border-warn after:bg-warn", nonveg: "border-danger after:bg-danger" };
 
+/** The Indian veg / egg / non-veg mark: a square with a dot. */
 export function VegDot({ type }: { type: string }) {
   return (
     <span
       title={type === "veg" ? "Vegetarian" : type === "egg" ? "Contains egg" : "Non-vegetarian"}
-      className={`relative inline-block h-3 w-3 shrink-0 rounded-[3px] border after:absolute after:inset-[2px] after:rounded-full ${VEG_DOT[type] ?? VEG_DOT.nonveg}`}
+      className={`relative inline-block h-3 w-3 shrink-0 rounded-[3px] border after:absolute after:inset-[2.5px] after:rounded-full ${VEG_DOT[type] ?? VEG_DOT.nonveg}`}
     />
   );
 }
@@ -19,6 +21,10 @@ async function send(url: string, method: string, body?: unknown) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error?.message ?? "Request failed.");
   return data;
+}
+
+function Note({ children }: { children: React.ReactNode }) {
+  return <p className="animate-rise mt-3 rounded-xl bg-warn-soft px-3 py-2 text-xs leading-relaxed text-warn">{children}</p>;
 }
 
 export function CartPanel({
@@ -47,76 +53,94 @@ export function CartPanel({
     }
   }
 
-  if (!cart) return <div className="card animate-pulse p-4 text-sm text-muted">Loading cart…</div>;
+  if (!cart) {
+    return (
+      <section className="space-y-3">
+        <p className="eyebrow">Cart</p>
+        <div className="h-6 w-2/3 animate-pulse rounded-lg bg-surface-2" />
+        <div className="h-4 w-1/2 animate-pulse rounded-lg bg-surface-2" />
+      </section>
+    );
+  }
   if (!cart.items.length) {
     return (
-      <div className="card p-5 text-center">
-        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-2 text-2xl" aria-hidden>🛒</span>
-        <h2 className="font-display mt-2 font-bold">Your cart is empty</h2>
-        <p className="mt-1 text-sm text-muted">Tell Genie what you feel like eating.</p>
-      </div>
+      <section>
+        <p className="eyebrow">Cart</p>
+        <div className="mt-4 rounded-2xl border border-dashed border-border px-5 py-8 text-center">
+          <Sprout width={22} height={22} className="mx-auto text-muted/60" />
+          <p className="font-display mt-3 text-2xl">Nothing here yet.</p>
+          <p className="mt-1 text-sm text-muted">Tell Genie what you feel like eating.</p>
+        </div>
+      </section>
     );
   }
   return (
-    <div className="card overflow-hidden">
-      <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-        <div className="min-w-0">
-          <h2 className="font-display font-bold">Your cart</h2>
-          {cart.restaurant && (
-            <p className="truncate text-xs text-muted">
-              from <span className="font-medium text-foreground">{cart.restaurant.name}</span>
-              {!cart.restaurant.is_open && <span className="ml-1 text-danger">(closed now)</span>}
-            </p>
-          )}
-        </div>
-        <span className="chip shrink-0">{cart.item_count} item{cart.item_count === 1 ? "" : "s"}</span>
+    <section>
+      <div className="flex items-baseline justify-between">
+        <p className="eyebrow">Cart</p>
+        <span className="font-mono text-[11px] text-muted">{cart.item_count} item{cart.item_count === 1 ? "" : "s"}</span>
       </div>
-      <div className="p-4">
-        <ul className="space-y-2.5">
-          {cart.items.map((l) => (
-            <li key={l.dish_id} className="flex items-center gap-2 text-sm">
-              <VegDot type={l.veg_type} />
-              <span className="min-w-0 flex-1 truncate" title={l.name}>{l.name}</span>
-              <span className="flex items-center rounded-full border border-border bg-surface-2">
-                <button aria-label={`One less ${l.name}`} disabled={working} className="h-7 w-7 rounded-full font-bold text-accent hover:bg-accent-soft disabled:opacity-40" onClick={() => setQty(l.dish_id, l.quantity - 1)}>−</button>
-                <span className="w-5 text-center text-xs font-semibold tabular-nums">{l.quantity}</span>
-                <button aria-label={`One more ${l.name}`} disabled={working} className="h-7 w-7 rounded-full font-bold text-accent hover:bg-accent-soft disabled:opacity-40" onClick={() => setQty(l.dish_id, l.quantity + 1)}>+</button>
-              </span>
-              <span className="w-14 text-right tabular-nums">{rupees(l.line_total)}</span>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-3 flex items-baseline justify-between border-t border-dashed border-border pt-3">
-          <span className="text-sm text-muted">Total · no delivery fee</span>
-          <span className="font-display text-xl font-extrabold tabular-nums">{rupees(cart.total)}</span>
-        </div>
-        {cart.eta && (
-          <p className="mt-1 text-xs text-muted">
-            ⏱ ~{cart.eta.eta_minutes} min · {cart.eta.prep_minutes} min cooking + {cart.eta.travel_minutes} min ride ({cart.eta.distance_km} km)
-          </p>
-        )}
-        {cart.budget.over_budget && (
-          <p className="mt-2 rounded-xl bg-warn-soft px-3 py-1.5 text-xs text-warn">Above your budget of {rupees(cart.budget.profile_budget)}. Genie will ask you to approve the amount.</p>
-        )}
-        {cart.budget.above_high_value_limit && (
-          <p className="mt-2 rounded-xl bg-warn-soft px-3 py-1.5 text-xs text-warn">Above {rupees(cart.budget.high_value_limit)}: you&rsquo;ll be asked to approve the amount again.</p>
-        )}
-        {cart.warnings.map((w) => (
-          <p key={w} className="mt-2 rounded-xl bg-warn-soft px-3 py-1.5 text-xs text-warn">{w}</p>
+      {cart.restaurant && (
+        <p className="font-display mt-2 truncate text-[1.65rem] leading-tight">
+          {cart.restaurant.name}
+          {!cart.restaurant.is_open && <span className="ml-2 align-middle font-sans text-xs text-danger">closed now</span>}
+        </p>
+      )}
+      <ul className="mt-4 divide-y divide-border-soft">
+        {cart.items.map((l) => (
+          <li key={l.dish_id} className="animate-rise flex items-center gap-2.5 py-2.5 text-sm">
+            <VegDot type={l.veg_type} />
+            <span className="min-w-0 flex-1 truncate" title={l.name}>{l.name}</span>
+            <span className="flex items-center rounded-full border border-border">
+              <button
+                aria-label={`One less ${l.name}`}
+                disabled={working}
+                className="flex h-7 w-7 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-foreground disabled:opacity-40"
+                onClick={() => setQty(l.dish_id, l.quantity - 1)}
+              >
+                −
+              </button>
+              <span className="w-4 text-center font-mono text-xs tabular-nums">{l.quantity}</span>
+              <button
+                aria-label={`One more ${l.name}`}
+                disabled={working}
+                className="flex h-7 w-7 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-foreground disabled:opacity-40"
+                onClick={() => setQty(l.dish_id, l.quantity + 1)}
+              >
+                +
+              </button>
+            </span>
+            <span className="w-14 text-right font-mono text-[12.5px] tabular-nums">{rupees(l.line_total)}</span>
+          </li>
         ))}
-        {error && <p className="mt-2 text-xs text-danger">{error}</p>}
-        <button className="btn btn-primary mt-3.5 w-full" disabled={busy || working} onClick={onCheckout}>Review order with Genie</button>
+      </ul>
+      <div className="mt-1 flex items-end justify-between border-t border-dashed border-border pt-3">
+        <span className="pb-0.5 text-sm text-muted">Total · free delivery</span>
+        <span className="font-display text-3xl leading-none tabular-nums">{rupees(cart.total)}</span>
       </div>
-    </div>
+      {cart.eta && (
+        <p className="mt-2 flex items-center gap-1.5 text-xs text-muted">
+          <Icon.Clock width={13} height={13} /> ~{cart.eta.eta_minutes} min · {cart.eta.prep_minutes} cooking + {cart.eta.travel_minutes} ride ({cart.eta.distance_km} km)
+        </p>
+      )}
+      {cart.budget.over_budget && <Note>Above your budget of {rupees(cart.budget.profile_budget)}. Genie will ask you to approve the amount.</Note>}
+      {cart.budget.above_high_value_limit && <Note>Above {rupees(cart.budget.high_value_limit)}: you&rsquo;ll be asked to approve the amount again.</Note>}
+      {cart.warnings.map((w) => <Note key={w}>{w}</Note>)}
+      {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+      <button className="btn btn-primary mt-4 w-full py-3" disabled={busy || working} onClick={onCheckout}>
+        Review order with Genie
+        <Icon.Arrow className="arrow" width={15} height={15} />
+      </button>
+    </section>
   );
 }
 
-const STAGES: { status: OrderStatus; label: string; icon: string }[] = [
-  { status: "PLACED", label: "Placed", icon: "📝" },
-  { status: "ACCEPTED", label: "Accepted", icon: "👍" },
-  { status: "PREPARING", label: "Cooking", icon: "🍳" },
-  { status: "OUT_FOR_DELIVERY", label: "On the way", icon: "🛵" },
-  { status: "DELIVERED", label: "Delivered", icon: "✅" },
+const STAGES: { status: OrderStatus; label: string }[] = [
+  { status: "PLACED", label: "Placed" },
+  { status: "ACCEPTED", label: "Accepted" },
+  { status: "PREPARING", label: "Cooking" },
+  { status: "OUT_FOR_DELIVERY", label: "On the way" },
+  { status: "DELIVERED", label: "Delivered" },
 ];
 
 /** Live order tracking over Server-Sent Events. */
@@ -142,71 +166,94 @@ export function OrderTracker({ orderId, onDone }: { orderId: string; onDone?: ()
     return () => es.close();
   }, [orderId]);
 
-  if (!order) return <div className="card p-4 text-sm text-muted">{error || "Connecting to your order…"}</div>;
+  if (!order) {
+    return (
+      <section>
+        <p className="eyebrow">Live order</p>
+        <p className="mt-3 text-sm text-muted">{error || <span className="shimmer">Connecting to your order…</span>}</p>
+      </section>
+    );
+  }
   const cancelled = order.status === "CANCELLED";
   const delivered = order.status === "DELIVERED";
   const idx = STAGES.findIndex((s) => s.status === order.status);
+  const progress = delivered ? 100 : Math.max(0, idx) * 25 + 6;
   return (
-    <div className={`card overflow-hidden ${cancelled ? "" : delivered ? "border-ok/40" : "border-accent/50"}`}>
-      <div className={`flex items-center justify-between gap-2 px-4 py-3 ${cancelled ? "bg-surface-2" : delivered ? "bg-ok-soft" : "bg-accent-soft"}`}>
-        <div className="min-w-0">
-          <h2 className="font-display font-bold">{cancelled ? "Order cancelled" : delivered ? "Delivered" : "Your order is live"}</h2>
-          <p className="truncate text-xs text-muted">
-            {order.restaurant_name ? `${order.restaurant_name} · ` : ""}{rupees(order.total)} · {order.order_id}
-          </p>
-        </div>
-        <span className={`chip shrink-0 ${cancelled ? "border-danger/40 text-danger" : delivered ? "border-ok/40 text-ok" : "border-accent/40 text-accent"}`}>
-          {cancelled ? "Cancelled" : STAGES[idx]?.label}
-        </span>
+    <section className="animate-rise">
+      <div className="flex items-baseline justify-between">
+        <p className="eyebrow flex items-center gap-2">
+          {!cancelled && !delivered && (
+            <span className="relative flex h-1.5 w-1.5">
+              <span className="ping-soft absolute inset-0 rounded-full bg-accent" />
+              <span className="relative h-1.5 w-1.5 rounded-full bg-accent" />
+            </span>
+          )}
+          Live order
+        </p>
+        <span className="font-mono text-[11px] text-muted">{order.order_id}</span>
       </div>
-      <div className="p-4">
-        {!cancelled && (
-          <ol className="flex items-start" aria-label="Order progress">
+
+      <div className="mt-2 flex items-end justify-between gap-3">
+        <p className={`font-display text-[2rem] leading-none ${cancelled ? "text-muted line-through decoration-1" : ""}`}>
+          {cancelled ? "Cancelled" : STAGES[idx]?.label}
+        </p>
+        {!cancelled && !delivered && (
+          <p className="text-right text-xs text-muted">
+            arriving in <span className="font-display text-[2rem] leading-none text-foreground tabular-nums">{order.minutes_remaining}</span> min
+          </p>
+        )}
+        {delivered && (
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-ok text-white">
+            <svg className="draw" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+          </span>
+        )}
+      </div>
+
+      {!cancelled && (
+        <div className="mt-4" aria-label={`Order progress: ${STAGES[idx]?.label ?? order.status}`}>
+          <div className="relative h-1 rounded-full bg-surface-2">
+            <div
+              className={`absolute inset-y-0 left-0 rounded-full transition-[width] duration-[1400ms] ease-[var(--ease-out)] ${delivered ? "bg-ok" : "bg-foreground"}`}
+              style={{ width: `${progress}%` }}
+            >
+              {!delivered && <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-background bg-accent" />}
+            </div>
+          </div>
+          <ol className="mt-2.5 flex justify-between font-mono text-[9.5px] uppercase tracking-wide">
             {STAGES.map((s, i) => (
-              <li key={s.status} className="relative flex flex-1 flex-col items-center gap-1 text-center">
-                {i > 0 && <span className={`absolute right-1/2 top-[15px] h-0.5 w-full ${i <= idx ? "bg-accent" : "bg-border"}`} aria-hidden />}
-                <span
-                  className={`relative flex h-8 w-8 items-center justify-center rounded-full border-2 text-sm ${
-                    i < idx || delivered ? "border-accent bg-accent-soft" : i === idx ? "border-accent bg-surface animate-pulse" : "border-border bg-surface grayscale"
-                  }`}
-                  aria-hidden
-                >
-                  {s.icon}
-                </span>
-                <span className={`text-[10px] leading-tight ${i <= idx ? "font-semibold text-foreground" : "text-muted"}`}>{s.label}</span>
-              </li>
+              <li key={s.status} className={`transition-colors duration-500 ${i <= idx ? "text-foreground" : "text-muted/70"}`}>{s.label}</li>
             ))}
           </ol>
-        )}
-        {!cancelled && !delivered && (
-          <p className="mt-3 text-sm">
-            Arriving in about <span className="font-display text-lg font-extrabold text-accent">{order.minutes_remaining} min</span>
-            <span className="block text-xs text-muted">Simulated: cooking and travel run faster than real time.</span>
-          </p>
-        )}
-        {delivered && <p className="mt-3 text-sm font-medium text-ok">Delivered. Enjoy your meal! 🎉</p>}
-        {cancelled && order.cancel_reason && <p className="text-sm text-muted">{order.cancel_reason}</p>}
-        {order.can_cancel && (
-          <button
-            className="btn btn-danger mt-3 w-full"
-            disabled={cancelling}
-            onClick={async () => {
-              setCancelling(true);
-              try {
-                setOrder(await send(`/api/orders/${order.order_id}/cancel`, "POST", { reason: "Cancelled from the order tracker" }));
-                onDone?.();
-              } catch (e) {
-                setError((e as Error).message);
-              } finally {
-                setCancelling(false);
-              }
-            }}
-          >
-            {cancelling ? "Cancelling…" : "Cancel order"}
-          </button>
-        )}
-        {error && <p className="mt-2 text-xs text-danger">{error}</p>}
-      </div>
-    </div>
+        </div>
+      )}
+
+      <p className="mt-4 truncate text-xs text-muted">
+        {order.restaurant_name ? `${order.restaurant_name} · ` : ""}
+        {rupees(order.total)}
+        {!cancelled && !delivered && " · simulated, sped up"}
+      </p>
+      {delivered && <p className="mt-2 text-sm text-ok">Delivered. Enjoy your meal.</p>}
+      {cancelled && order.cancel_reason && <p className="mt-2 text-sm text-muted">{order.cancel_reason}</p>}
+      {order.can_cancel && (
+        <button
+          className="btn btn-danger mt-4 w-full"
+          disabled={cancelling}
+          onClick={async () => {
+            setCancelling(true);
+            try {
+              setOrder(await send(`/api/orders/${order.order_id}/cancel`, "POST", { reason: "Cancelled from the order tracker" }));
+              onDone?.();
+            } catch (e) {
+              setError((e as Error).message);
+            } finally {
+              setCancelling(false);
+            }
+          }}
+        >
+          {cancelling ? "Cancelling…" : "Cancel order"}
+        </button>
+      )}
+      {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+    </section>
   );
 }
