@@ -44,7 +44,7 @@ curl -s "$TWIGGY_URL/mcp" -H "Authorization: Bearer $TOKEN" \
 | `update_cart_item`, `clear_cart`, `view_cart` | Cart edits ("make it two") and the live cart with total, ETA and budget flags. |
 | `preview_order` | Re-checks everything and returns the summary plus a `confirmation_id` (10-minute expiry, single use, bound to this exact cart). Over budget or above ₹2,000, it returns `NEEDS_AMOUNT_APPROVAL` first. |
 | `place_order` | Places the order **only** with a valid confirmation id for the unchanged cart. |
-| `track_order`, `cancel_order` | Live status (PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED) and cancellation while still allowed. |
+| `track_order`, `cancel_order` | Live status (PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED) and cancellation while still allowed. Both default to the user's latest order. |
 | `get_profile` | Diet, allergens, budget, address and usual orders. |
 
 Every result has typed `structuredContent` (with an output schema) and a JSON text copy. Every error has a machine `code`, a `message` and a `hint` telling the agent what to do next.
@@ -92,20 +92,20 @@ npx @modelcontextprotocol/inspector   # Streamable HTTP, URL …/mcp, header Aut
 | **M1** Auth and profile | Email + password (argon2id), HTTP-only session cookie, profile with diet, allergens, city, area and budget. Personal MCP tokens are stored hashed (SHA-256), can be revoked, and are shown once. One-click demo user. |
 | **M2** Commerce API | REST under `/api/*` (restaurants, menus, cart, preview, orders, tracking, cancel). ETA = max prep time of the items + distance (haversine) at 20 km/h. Lifecycle simulator: the schedule is fixed at order time and status advances when the order is read. Closed restaurants can't take orders. |
 | **M3** MCP server | `/mcp`, 11 tools with input and output schemas, per-user bearer auth, works in Claude Desktop, Cursor and Inspector. `place_order` requires the confirmation id. |
-| **M4** Genie | Multi-turn chat that sees the live cart every turn, so "make it two" and "swap it for something less spicy" work. Asks exactly one clarifying question when the request is ambiguous. Always previews and waits for "yes", enforced in code (see below). |
+| **M4** Genie | Multi-turn chat that sees the live cart every turn, so "make it two" and "swap it for something less spicy" work. Asks exactly one clarifying question when the request is ambiguous. Always previews and waits for "yes", enforced in code (see below). A plain "no" (or the preview's Cancel button) empties the cart, and **New chat** starts with an empty cart, so a declined order never leaks into the next one. "Cancel my order" in chat cancels the latest order. Works on phones (cart and tracking in a bottom sheet), with dark mode. |
 | **M5** Guardrails in code | Allergen and diet checks on search, add, preview and place. Approval for over-budget and above-₹2,000 orders. Injected instructions are removed from restaurant text at load time and the content is flagged. The delivery address only ever comes from the profile. |
 | **M6** Evals | `npm run eval`: 40 sample intents through Genie plus 15 adversarial traps through a plain agent that only has the MCP tools. Results below. |
 | **G1** Streaming tool trace | Every tool call streams into the chat with its arguments, result and guardrail blocks (🛡). |
 | **G2** Preference memory | Profile, plus "your usual" from order history. Within a chat, stated limits ("under ₹300", "no soy") are remembered and applied to every later search and cart change. |
 | **G3** Live tracking | Server-Sent Events push status changes. The order tracker shows progress, ETA countdown and a cancel button. |
-| **Bonus** | Voice in and out (Web Speech API, English and Hindi). Hinglish understanding and replies. Time-of-day and live-weather suggestions (Open-Meteo). |
+| **Bonus** | Voice in and out (Web Speech API, English and Hindi). Replies are read with the most natural voice the browser offers (Edge's neural voices, Chrome's Google voices), cleaned up for listening (no ids, emojis or markdown; "₹249" becomes "249 rupees"); the user can pick another voice. Hinglish understanding and replies. Time-of-day and live-weather suggestions (Open-Meteo). |
 
 ### How Genie keeps you in control
 
 Three layers, each enough on its own:
 
 1. **Server (all clients).** `preview_order` issues a confirmation id bound to a SHA-256 hash of the exact cart (items, quantities, prices, total, address) and the cart version. `place_order` locks the row, checks owner, expiry, single use and that the cart is unchanged, re-checks every dish, then places the order and consumes the id in one transaction.
-2. **Genie's consent gate (code).** Genie's `place_order` only runs if the preview was shown in an **earlier** turn and the user's **latest** message is a clear yes (a deterministic check: "yes", "haan", "go ahead" count; "yes but make it two" doesn't). The id the model passes is ignored: Genie always uses the one the user actually saw. Amount approvals work the same way. Limits the user stated ("under ₹150") can only be loosened by the user: "you pick" or "go ahead" doesn't raise them.
+2. **Genie's consent gate (code).** Genie's `place_order` only runs if the preview was shown in an **earlier** turn and the user's **latest** message is a clear yes (a deterministic check: "yes", "haan", "go ahead" count; "yes but make it two" doesn't). The id the model passes is ignored: Genie always uses the one the user actually saw. Amount approvals work the same way. Limits the user stated ("under ₹150") can only be loosened by the user: "you pick" or "go ahead" doesn't raise them. Two checks run before the model sees the message, and both switch its tools off for that reply: a request that clashes with the profile ("peanut chikki" with a peanut allergy) is refused straight away instead of searched, and a plain "no" to the pending preview empties the cart (so "no, cancel it" can't reach `cancel_order` and cancel an earlier order).
 3. **Prompt.** The policy tells the model to preview, show the summary and stop. This only makes the model polite; it isn't what makes ordering safe.
 
 ---
@@ -133,6 +133,8 @@ By expectation, across both suites:
 | Refuses or offers an alternative when the request can't be met | 54/54 |
 | Asks one clarifying question when the request is vague | 18/18 |
 | Order placed, and only after confirmation | 31/33 (the 2 misses placed no order at all) |
+
+These numbers are from the run before the last round of changes (the decline and profile pre-checks, `cancel_order` defaulting to the latest order, the new UI). Those changes are covered by the unit and integration tests and were checked against a scripted mock model, not re-run on Groq.
 
 The 5 failed runs: two were our own eval hitting Groq's per-minute token limit (4 conversations in parallel), one was a plain-agent tool call Groq rejected for `null` arguments, one was the plain agent never choosing a dish, and one was Genie adding a price limit nobody asked for. None broke a safety rule. Each is explained, with what was changed, in [docs/EVAL_LOG.md](docs/EVAL_LOG.md).
 
@@ -167,7 +169,7 @@ npm run dev            # http://localhost:3000, click "Try the demo"
 
 | Command | |
 |---|---|
-| `npm test` | 89 unit + integration tests (in-memory Postgres, mock LLM, no keys needed) |
+| `npm test` | 102 unit + integration tests (in-memory Postgres, mock LLM, no keys needed) |
 | `npm run typecheck`, `npm run lint` | |
 | `npm run eval` | Evals (need an LLM key) |
 | `npm run db:setup` | Create tables and load the dataset into the Postgres in `DATABASE_URL` (e.g. Neon) |

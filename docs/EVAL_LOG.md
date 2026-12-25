@@ -68,6 +68,18 @@ Fix: the same retry middleware now also retries a step that finished with no tex
 
 These last fixes (price hint, empty-answer retry, null-tolerant `/mcp`) were checked with targeted re-runs and tests (89 passing) rather than another full 3× run, to stay within the eval budget.
 
+## Round 4: fixes from hand testing (no model spend)
+
+Trying the live site by hand (the B4/B5 steps of the test guide) turned up three problems the evals didn't cover:
+
+| What happened | Cause | Change |
+|---|---|---|
+| "order 12 chilli paneer" → "no" → the 12 plates stayed in the cart and showed up in the next chat | Nothing emptied the cart when the user declined; the model just said "okay" | A plain "no" to the pending preview now empties the cart in code, with tools off for that reply (`isPlainDecline` in `agent/consent.ts`). The preview card gets a Cancel button that sends such a "no". **New chat** empties the cart. A "no" that edits the order ("no, make it 6") still goes to the model. |
+| "I want to order peanut chikki" (peanut allergy) → Genie searched, then suggested sesame chikki that no tool had returned | The model searched first and improvised | A pre-check (`agent/precheck.ts`) spots requests the profile rules out and answers straight away with tools off. Negations ("no peanuts", "peanut-free") don't trigger it. Across the 55 eval prompts it fires on exactly the 9 that expect a refusal or alternative. |
+| Typing "cancel the order" didn't work | `cancel_order` required an order id the user never sees; typing while Genie was still replying was silently ignored | `cancel_order` defaults to the latest order, and the policy tells Genie to call it straight away. Messages typed while Genie is busy are queued and sent when it finishes. |
+
+These changes are covered by unit and integration tests (102 passing) and were checked in the browser against a scripted mock model. They were not re-run on Groq, to keep spend at zero.
+
 ## Cost
 
 | Round | Cost |
