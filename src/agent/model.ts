@@ -2,6 +2,7 @@ import type { LanguageModel } from "ai";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createGroq } from "@ai-sdk/groq";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { withGlitchRetry } from "./retry";
 
 export type ModelInfo = { provider: string; modelId: string };
 
@@ -21,8 +22,16 @@ function defaultProvider(): string {
   return "groq";
 }
 
-/** The LLM behind Genie, chosen by env (LLM_PROVIDER, LLM_MODEL) so evals can compare models. */
+/**
+ * The LLM behind Genie, chosen by env (LLM_PROVIDER, LLM_MODEL) so evals can compare models.
+ * Wrapped so a garbled tool call from the provider is retried (see retry.ts).
+ */
 export function getModel(override?: Partial<ModelInfo>): { model: LanguageModel; info: ModelInfo } {
+  const { model, info } = baseModel(override);
+  return { model: withGlitchRetry(model), info };
+}
+
+function baseModel(override?: Partial<ModelInfo>): { model: LanguageModel; info: ModelInfo } {
   const provider = (override?.provider ?? defaultProvider()).toLowerCase();
   const modelId = override?.modelId ?? (process.env.LLM_MODEL || DEFAULT_MODELS[provider]);
   if (provider === "openai-compatible") return openAICompatible(modelId);

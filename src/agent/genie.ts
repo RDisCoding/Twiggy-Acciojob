@@ -10,6 +10,7 @@ import { viewCart } from "@/core/cart";
 import { listOrders, usualOrders } from "@/core/orders/orders";
 import { connectGenieMcp, type McpCallResult } from "./mcp-bridge";
 import { isAffirmative } from "./consent";
+import { checkLimitChange } from "./limits";
 import { updateLedgerFromText, type Ledger } from "./constraints";
 import { buildSystemPrompt } from "./prompt";
 import { compactForModel, genieToolDefinition, withoutNulls } from "./genie-tools";
@@ -56,6 +57,8 @@ export async function prepareGenieTurn(opts: {
   conversationId: string;
   userTurn: number;
   lastUserText: string;
+  /** Genie's reply just before lastUserText, so "yes" to "is ₹200 ok?" can raise a limit. */
+  lastAssistantText?: string;
   now?: () => Date;
 }) {
   const ctx = makeCtx(opts.db, opts.userId, opts.now);
@@ -164,6 +167,11 @@ export async function prepareGenieTurn(opts: {
       max_eta_minutes: z.number().nullable().optional(),
     }),
     execute: async ({ max_total, max_eta_minutes }) => {
+      // Only the user can loosen a limit they stated (see limits.ts).
+      for (const [kind, next] of [["max_total", max_total], ["max_eta_minutes", max_eta_minutes]] as const) {
+        const check = checkLimitChange({ kind, current: state.ledger[kind], next, lastUserText: opts.lastUserText, lastAssistantText: opts.lastAssistantText });
+        if (!check.ok) return { error: { code: "LIMIT_SET_BY_USER", message: check.message }, limits: state.ledger };
+      }
       if (max_total === null) delete state.ledger.max_total;
       else if (max_total !== undefined) state.ledger.max_total = max_total;
       if (max_eta_minutes === null) delete state.ledger.max_eta_minutes;

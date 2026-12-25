@@ -29,8 +29,12 @@ export async function POST(req: Request) {
     if (firstUser > 0) recent = recent.slice(firstUser); // some providers require the history to start with the user
     const userMessages = messages.filter((m) => m.role === "user");
     const lastUserText = textOf(userMessages.at(-1));
+    const lastUserIndex = messages.lastIndexOf(userMessages.at(-1)!);
+    const lastAssistantText = textOf(messages.slice(0, lastUserIndex).findLast((m) => m.role === "assistant"));
 
-    turn = await prepareGenieTurn({ db: ctx.db, userId: ctx.userId, conversationId: body.id, userTurn: userMessages.length, lastUserText });
+    turn = await prepareGenieTurn({
+      db: ctx.db, userId: ctx.userId, conversationId: body.id, userTurn: userMessages.length, lastUserText, lastAssistantText,
+    });
     const { model } = getModel();
     const t = turn;
     const result = streamText({

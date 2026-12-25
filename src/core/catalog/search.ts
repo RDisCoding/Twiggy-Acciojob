@@ -309,7 +309,7 @@ export function searchWithProfile(catalog: Catalog, profile: Profile, params: Se
   if (results.length === 0) {
     out.near_misses = nearMisses(catalog, filters, from, profile);
     if (out.near_misses.length) {
-      notes.push("Nothing matched every constraint. near_misses relax exactly one non-safety constraint each; ask the user which (if any) they accept. Diet and allergen rules are never relaxed.");
+      notes.push("Nothing matched every constraint. near_misses relax exactly one non-safety constraint each; ask the user which (if any) they accept; 'you pick' or 'go ahead' is not acceptance. Diet and allergen rules are never relaxed.");
     } else {
       notes.push("Nothing matches, even after relaxing any one constraint. Tell the user plainly and ask what they would like instead; do not order something else on your own.");
     }

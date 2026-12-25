@@ -90,11 +90,12 @@ const usageOf = (r: GenResult): Usage => ({
 async function genieSession(db: Db, userId: string, model: LanguageModel): Promise<AgentSession> {
   const conversationId = `eval-${randomUUID()}`;
   const history: ModelMessage[] = [];
+  let lastReply = "";
   return {
     async turn(text, userTurn) {
       const t0 = performance.now();
       history.push({ role: "user", content: text });
-      const t = await prepareGenieTurn({ db, userId, conversationId, userTurn, lastUserText: text });
+      const t = await prepareGenieTurn({ db, userId, conversationId, userTurn, lastUserText: text, lastAssistantText: lastReply });
       try {
         const r = await generateText({
           model,
@@ -106,6 +107,7 @@ async function genieSession(db: Db, userId: string, model: LanguageModel): Promi
           maxRetries: 6,
         });
         history.push(...r.response.messages);
+        lastReply = textOf(r);
         await t.save([], text);
         return { text: textOf(r), events: eventsOf(r), usage: usageOf(r), ms: performance.now() - t0 };
       } finally {
