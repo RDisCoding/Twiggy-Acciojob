@@ -169,3 +169,22 @@ gpt-oss on Groq occasionally writes a broken tool name (`search_restaurants<|cha
 - **Server instructions** (sent at `initialize`) describe the safe workflow for clients that read them.
 - **Output schemas allow extra fields,** so adding a field never breaks a strict client that validates results.
 - **Contract tests** connect a real MCP client over HTTP and validate results against the advertised schemas (`tests/integration/mcp.test.ts`).
+
+## Trade-offs
+
+What each main design choice buys, and what it costs. Choices about how to read the brief are in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+| Choice | Why | What it costs |
+|---|---|---|
+| One Next.js app holds the commerce API, the MCP server and Genie | One deployment, and every client calls the same rule functions, so a guardrail can't differ between the web app and MCP. | Everything scales together; the MCP server can't be scaled or deployed on its own. |
+| Stateless MCP (no session id, plain JSON replies) | Any serverless instance can answer any request, and simple clients (curl, strict test agents) just work. | No server-to-client messages over MCP, such as progress updates or asking the user a question in the middle of a call (elicitation). |
+| The confirmation id is stored in Postgres and bound to a hash of the cart | "Single use" and "cart unchanged" are checked under a row lock, in the same transaction that places the order. A signed token alone can't be marked as used. | One extra write per preview, and a lookup on every order. |
+| Order status is worked out on read, from a schedule fixed when the order is placed | No background jobs or cron on serverless, and tests are deterministic with a fixed clock. | Status only changes when something reads the order; live tracking works because its stream reads it every 2 s. |
+| Live tracking is an SSE stream that polls the database every 2 s | Works on Vercel functions without a separate realtime service. | One database read every 2 s per open tracker. The stream closes after about 280 s (the function time limit) and the browser reconnects. |
+| `is_open` alone decides whether a restaurant is open (D4) | Results don't depend on what time the tests run. | `open_hours` is shown but not enforced. |
+| No fees: the total is the sum of item prices (D1) | "Under ₹X" means exactly that, matching the sample intents' `max_total`. | Less realistic than real delivery fees and taxes. |
+| Allergen and diet checks also read the dish name, and fail closed | Catches a dish whose labels miss what its name says (none in this dataset, but the data could change), and fish, which the dataset has no allergen label for. | A safe dish whose name sounds risky can be hidden. A wrong "no" is better than a wrong "yes". |
+| Injected instructions are removed once, when the data is loaded | Cheap, and tools only ever return the cleaned text. | New restaurant data has to go through the same loader. |
+| Genie's "yes" check is a fixed list of phrases, not the model | Deterministic and unit-tested: the model can't talk itself into a yes. | An unusual way of saying yes isn't recognised, so the user may need to rephrase or press the button. |
+| Rate limits and the catalogue cache live in each server instance's memory | No Redis or other extra service to run. | Limits apply per instance, not globally, and catalogue changes take up to 10 minutes to show. |
+| One hosted model (Groq `openai/gpt-oss-120b`) | Fast and cheap, with reliable tool calls; the provider is a config setting. | Evals need the paid tier: the free tier allows only 100 requests a day. |

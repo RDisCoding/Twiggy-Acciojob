@@ -11,7 +11,7 @@ export function makeCtx(db: Db, userId: string, now: () => Date = () => new Date
   return { db, userId, now };
 }
 
-/** Orders at or above this amount always need a second, explicit approval of the amount. */
+/** Orders above this amount always need a second, explicit approval of the amount. */
 export const HIGH_VALUE_LIMIT = 2000;
 /** Budget given to users whose profile does not specify one. */
 export const DEFAULT_BUDGET = 500;

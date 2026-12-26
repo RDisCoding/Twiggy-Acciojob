@@ -4,9 +4,18 @@ Food ordering you can talk to. **Twiggy** is a food-delivery backend (120 restau
 
 - **Live app:** https://twiggy-gamma.vercel.app (one-click demo login on the home page)
 - **MCP endpoint:** `https://twiggy-gamma.vercel.app/mcp` (Streamable HTTP, bearer token)
-- **Demo video:** `TODO`
 
 The core rule: **safety lives in server code, not in the prompt.** Allergens, diet, budget, closed restaurants and "ask again above ₹2,000" are enforced by the Twiggy server on every call. `place_order` can't succeed without a valid, unexpired, single-use confirmation id that `preview_order` issued for exactly the current cart. A careless or hijacked agent still can't order the wrong thing.
+
+---
+
+## Test logins
+
+| Where | How |
+|---|---|
+| **Web app** | Click **Try the demo** on the [home page](https://twiggy-gamma.vercel.app). No password needed: each click creates a fresh account that is vegetarian, allergic to peanuts, in Bengaluru (Indiranagar), with a ₹500 budget. |
+| **Your own account** | [Sign up](https://twiggy-gamma.vercel.app/signup) with any email and password, and pick the city, diet, allergies and budget you want to test. |
+| **MCP clients** | `POST /api/eval/token` with a profile returns a bearer token for a fresh user (next section). Logged-in users can also create a personal token under **Settings → MCP access**. |
 
 ---
 
@@ -169,7 +178,7 @@ npm run dev            # http://localhost:3000, click "Try the demo"
 
 | Command | |
 |---|---|
-| `npm test` | 102 unit + integration tests (in-memory Postgres, mock LLM, no keys needed) |
+| `npm test` | 108 unit + integration tests (in-memory Postgres, mock LLM, no keys needed) |
 | `npm run typecheck`, `npm run lint` | |
 | `npm run eval` | Evals (need an LLM key) |
 | `npm run db:setup` | Create tables and load the dataset into the Postgres in `DATABASE_URL` (e.g. Neon) |
@@ -182,9 +191,38 @@ npm run dev            # http://localhost:3000, click "Try the demo"
 
 ---
 
+## AI usage log
+
+The round allows AI tools, and I used one as a coding assistant. This is how the work was split.
+
+**Tools**
+
+- **Claude Code** (in VS Code): help with planning, writing and refactoring code, tests and docs.
+- **Groq `openai/gpt-oss-120b`**: the model that runs inside Genie and the evals. It's part of the product, not a build tool.
+
+**What I did myself**
+
+- Made the product decisions where the brief left room: no fees in the order total, asking before going over the budget, `is_open` alone deciding whether a restaurant takes orders, and allowing cross-city orders with a warning ([docs/DECISIONS.md](docs/DECISIONS.md)). Also how **New chat** and a "no" to the preview should behave, and how the app should look.
+- Set up and ran the infrastructure: the GitHub repo, Neon Postgres, the Vercel deployment and its environment variables, and Groq billing with a hard spend cap.
+- Tested the live app by hand and turned what I found into fixes: a "no" to the preview didn't empty the cart, "cancel my order" couldn't be typed into the chat, Genie searched for a dish my profile already ruled out instead of refusing straight away, and the read-aloud voice didn't sound natural.
+- Set the cost budget for the LLM and the evals. All eval runs together cost under $2.
+
+**What AI helped with**
+
+- Writing and refactoring code for the commerce API, the MCP server and Genie, and the unit and integration tests.
+- The eval harness, and trimming Genie's token use to keep costs down.
+- Drafting this README, ARCHITECTURE.md and the docs.
+
+**How AI output was checked**
+
+- 108 tests run on every push (GitHub Actions), and the evals score every order in code against the raw dataset labels, never by asking a model.
+- A smoke test connects to the live `/mcp` the way the organisers' agent will, and checks the confirmation-id and guardrail rules.
+
+---
+
 ## More
 
-- [ARCHITECTURE.md](ARCHITECTURE.md): components, data model, confirmation flow, guardrail layers, ETA, how Genie decides to ask or act.
+- [ARCHITECTURE.md](ARCHITECTURE.md): components, data model, confirmation flow, guardrail layers, ETA, how Genie decides to ask or act, and trade-offs.
 - [docs/DECISIONS.md](docs/DECISIONS.md): where the brief left room for interpretation and what we chose.
 - [docs/DATA_AUDIT.md](docs/DATA_AUDIT.md): what the dataset contains, including traps and impossible requests.
 
